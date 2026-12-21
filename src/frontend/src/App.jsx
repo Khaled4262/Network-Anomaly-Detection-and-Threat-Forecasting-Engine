@@ -119,7 +119,7 @@ export default function App() {
 
         <section className="result-section">
           <h2>Prediction</h2>
-          <ResultPanel result={result} error={error} loading={loading} />
+          <div role="status" aria-atomic="true"><ResultPanel result={result} error={error} loading={loading} /></div>
 
           <h2>Recent predictions (this session)</h2>
           <HistoryTable history={history} />
