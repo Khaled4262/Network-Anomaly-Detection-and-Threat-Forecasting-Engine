@@ -40,11 +40,11 @@ def evaluate_model(model: RandomForestClassifier, X_test: pd.DataFrame, y_test: 
 
     print(f"\nAccuracy: {accuracy_score(y_test, y_pred):.4f}")
     print("\n--- Classification Report (precision / recall / F1) ---")
-    print(classification_report(y_test, y_pred, target_names=["normal", "attack"]))
+    print(classification_report(y_test, y_pred, labels=[0, 1], zero_division=0, target_names=["normal", "attack"]))
 
     print("--- Confusion Matrix ---")
     print("             predicted normal  predicted attack")
-    cm = confusion_matrix(y_test, y_pred)
+    cm = confusion_matrix(y_test, y_pred, labels=[0, 1])
     print(f"actual normal      {cm[0][0]:>6}           {cm[0][1]:>6}")
     print(f"actual attack      {cm[1][0]:>6}           {cm[1][1]:>6}")
 

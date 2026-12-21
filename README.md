@@ -1,136 +1,101 @@
 # NADTFE — Network Anomaly Detection and Threat Forecasting Engine
 
-A machine learning system for detecting network intrusions and anomalous traffic patterns. Built with scikit-learn, FastAPI, React, Docker, and deployed on AWS EC2 with automated CI/CD pipelines.
+A per-connection network anomaly classifier with a FastAPI inference API and React dashboard.
 
-## Features
+NADTFE uses a Random Forest trained on NSL-KDD features to classify a supplied record as normal or attack. It demonstrates per-record classification, not live packet capture or validated forecasting.
 
-- **Binary Classification**: Detects normal vs. attack traffic with precision and recall optimized for security use cases
-- **Real-Time Scoring API**: FastAPI service with sub-100ms latency for streaming network logs
-- **Interactive Dashboard**: React frontend for single-record classification and historical analysis
-- **Production Deployment**: Containerized architecture with automated testing and deployment via GitHub Actions
-- **Model Monitoring**: `/health` endpoint for liveness checks and model readiness verification
+API version: `0.1.0` · License: MIT (see note below).
+
+## Quick start
+
+Use Python 3.11 and Node.js `^20.19.0 || >=22.12.0`. Run commands from the repository root. The tracked model artifacts support inference without retraining.
+
+Create and activate a virtual environment, then start the API:
+
+```bash
+python -m venv .venv
+# Linux/macOS: source .venv/bin/activate
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m uvicorn src.backend.main:app
+```
+
+The API listens at `http://127.0.0.1:8000`; interactive request schemas are at `/docs`. Keep this terminal running.
+
+In a second terminal, install and start the frontend:
+
+```bash
+npm --prefix src/frontend ci
+npm --prefix src/frontend run dev
+```
+
+Open the URL printed by Vite. For local browser requests, add the exact Vite origin to the CORS allowlist in `src/backend/main.py`; it currently contains only the deployed origin.
+
+TODO: Verify a clean install and full local browser flow after configuring CORS. API startup and `/health` were smoke-tested with existing dependencies and artifacts.
 
 ## Architecture
 
-```
-Backend (Python)          Frontend (React)           Infrastructure
-├── src/ml/               ├── src/components/        ├── Dockerfile (backend)
-│   ├── data_loader       │   ├── RecordForm         ├── src/frontend/Dockerfile
-│   ├── feature_engineering   │   ├── ResultPanel    ├── docker-compose.yml
-│   └── train_model       │   └── HistoryTable       ├── .github/workflows/
-├── src/backend/          ├── src/fields.js          └── AWS EC2 deployment
-│   ├── main (FastAPI)    └── src/api.js
-│   ├── schemas           
-│   └── simulate_stream   
-└── models/
-    ├── rf_baseline.joblib
-    └── onehot_encoder.joblib
+```mermaid
+flowchart LR
+D[NSL-KDD files] --> T[Training]
+T --> M[Model and encoder]
+M --> A[FastAPI]
+U[React dashboard] --> A
+A --> U
 ```
 
-## Quickstart
+Training produces artifacts loaded by the API; the dashboard sends records and displays results.
 
-### Prerequisites
-- Python 3.8+
-- Node.js 18+
-- Docker (for containerized deployment)
-- AWS CLI (for EC2 deployment)
-
-### Local Setup
-
-```bash
-git clone https://github.com/Khaled4262/Network-Anomaly-Detection-and-Threat-Forecasting-Engine.git
-cd Network-Anomaly-Detection-and-Threat-Forecasting-Engine
-pip install -r requirements.txt
+```mermaid
+sequenceDiagram
+Browser->>API: POST /predict
+API->>Model: Encode and score
+Model-->>API: Probabilities
+API-->>Browser: Classification and risk score
 ```
 
-Download `KDDTrain+.txt` and `KDDTest+.txt` from [NSL-KDD on Kaggle](https://www.kaggle.com/datasets/hassan06/nslkdd?resource=download) and place in `data/`.
+A prediction request scores one NSL-KDD-style record. `risk_score` is the model's attack-class probability, not a validated forecast.
 
-### Train Model
+## Configuration
 
-```bash
-python -m src.ml.data_loader
-python -m src.ml.feature_engineering
-python -m src.ml.train
+`VITE_API_BASE_URL` sets the browser's API address; it defaults to `http://127.0.0.1:8000`. See `src/frontend/.env.example`. Vite embeds it at build time.
+
+## Usage
+
+Submit a sample or a complete record in the dashboard, or use `POST /predict` in `/docs`. The response includes `classification`, `label`, and `risk_score`.
+
+Check readiness in PowerShell:
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/health
 ```
 
-### Run API
+The response reports `status` and `model_loaded`. A successful health check does not validate model quality.
 
-```bash
-python -m uvicorn src.backend.main:app --reload
+## Verification
+
+From the repository root:
+
+```powershell
+python -m unittest test_api test_ml
+node --test src/frontend/src/api.test.js
+npm --prefix src/frontend run lint
+npm --prefix src/frontend run build
 ```
 
-API available at `http://127.0.0.1:8000`. OpenAPI docs at `/docs`.
+These unit tests cover selected behavior, not an end-to-end or model-quality evaluation.
 
-### Run Frontend
+## Limitations and data
 
-```bash
-cd src/frontend
-npm install
-npm run dev
-```
+Predictions depend on the bundled model and its training schema. Validate results against your own data before relying on them.
 
-### Stream Test Records
+The browser sends submitted records to the configured API. Review your deployment's access, logging and retention practices before using sensitive traffic data.
 
-```bash
-python -m src.backend.simulate_stream --n 50 --delay 0.5
-```
+TODO: Document the dataset source, licensing and reproducible training procedure; training data is not tracked in this repository.
 
-## Deployment
+## Screenshots
 
-### Docker
-
-```bash
-docker-compose up
-```
-
-Frontend: `http://localhost:80`
-API: `http://localhost:8000`
-
-### AWS EC2
-
-Build and push images:
-
-```bash
-docker build -f src/frontend/Dockerfile -t nadtfe-frontend .
-docker build -t nadtfe-backend .
-```
-
-Push to ECR, then deploy on t2.micro instance with auto-scaling group and security group configuration (ports 80, 8000).
-
-### CI/CD Pipeline
-
-GitHub Actions automatically:
-- Runs tests on push/PR
-- Builds Docker images
-- Pushes to ECR
-- Deploys to EC2 on main branch merge
-
-See `.github/workflows/` for pipeline configuration.
-
-## Model
-
-**Algorithm**: RandomForestClassifier 
-
-**Performance**: Evaluated on NSL-KDD test set with precision, recall, F1, and confusion matrix.
-
-**Encoding**: One-hot encoding for categorical features (protocol_type, service, flag) with `handle_unknown="ignore"` for unseen values at inference.
-
-## Dataset
-
-**NSL-KDD**: Refined version of KDD Cup 1999 dataset. 125,973 training records, 22,544 test records. Labels: normal or attack type (DoS, Probe, R2L, U2R).
-
-
-## Tech Stack
-
-| Layer | Technology |
-|-------|------------|
-| ML | Python 3, scikit-learn, pandas, NumPy, joblib |
-| Backend | FastAPI, uvicorn, Pydantic |
-| Frontend | React 19, Vite, fetch API |
-| DevOps | Docker, Docker Compose, GitHub Actions |
-| Cloud | AWS EC2, ECR, security groups |
-
+TODO: Add a dashboard screenshot with a sample input and result. Capture without real traffic or sensitive data.
 
 ## License
 
-MIT
+The previous README declared MIT. TODO: Add the full license text and confirm the intended terms.
