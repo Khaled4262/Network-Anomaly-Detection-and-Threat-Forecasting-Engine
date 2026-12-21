@@ -30,13 +30,11 @@ def load_artifacts() -> None:
     """
     global model, encoder, model_columns
     try:
-        model = joblib.load(MODEL_PATH)
-        encoder = joblib.load(ENCODER_PATH)
-        # RandomForestClassifier remembers the column names/order it was
-        # trained on when fit on a DataFrame -- use that as the source of
-        # truth for aligning every live request to the expected feature
-        # layout, rather than trusting encoding to always line up.
-        model_columns = list(model.feature_names_in_)
+        # Publish the matching artifacts only after both and the feature names load.
+        loaded_model = joblib.load(MODEL_PATH)
+        loaded_encoder = joblib.load(ENCODER_PATH)
+        loaded_columns = list(loaded_model.feature_names_in_)
+        model, encoder, model_columns = loaded_model, loaded_encoder, loaded_columns
     except FileNotFoundError as e:
         raise RuntimeError(
             f"Could not load model/encoder artifacts ({e}). "
@@ -93,10 +91,7 @@ def predict(record: NetworkLogRecord):
     # Defensive alignment to the model's exact training-time column layout --
     # same guarantee the train/test assertion in train.py checks, just
     # enforced here instead of only asserted.
-    for col in model_columns:
-        if col not in encoded_df.columns:
-            encoded_df[col] = 0
-    encoded_df = encoded_df[model_columns]
+    encoded_df = encoded_df.reindex(columns=model_columns, fill_value=0)
 
     # One forest pass: RandomForest.predict() is just argmax over
     # predict_proba(), so derive the label from the probabilities.
