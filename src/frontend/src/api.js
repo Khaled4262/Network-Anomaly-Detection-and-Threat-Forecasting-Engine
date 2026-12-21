@@ -1,9 +1,21 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+const API_BASE_URL = import.meta.env?.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
-async function parseErrorDetail(response) {
+export async function parseErrorDetail(response) {
   try {
     const body = await response.json();
-    return body?.detail || `Request failed with status ${response.status}`;
+    const detail = body?.detail;
+    const messages = Array.isArray(detail)
+      ? detail
+        .filter((item) => typeof item?.msg === "string" && item.msg)
+        .map((item) => {
+          const location = Array.isArray(item.loc)
+            ? item.loc.slice(item.loc[0] === "body" ? 1 : 0).join(".")
+            : "";
+          return [location, item.msg].filter(Boolean).join(": ");
+        })
+        .join("; ")
+      : "";
+    return (typeof detail === "string" && detail) || messages || `Request failed with status ${response.status}`;
   } catch {
     return `Request failed with status ${response.status}`;
   }
