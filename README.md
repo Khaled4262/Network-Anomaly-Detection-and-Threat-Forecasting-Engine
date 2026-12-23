@@ -1,128 +1,168 @@
-# NADTFE — Network Anomaly Detection and Threat Forecasting Engine
+# NADTFE: Network Anomaly Detection and Threat Forecasting Engine
 
-Is this network connection an attack? 100 decision trees vote, and the page explains the answer in plain language.
+Classifies network connection records as normal or attack, and shows how the model decided.
 
-![A close call: 100 decision paths start together, then 60 end at attack and 40 at normal](docs/dashboard.png)
+[![Build](https://github.com/Khaled4262/Network-Anomaly-Detection-and-Threat-Forecasting-Engine/actions/workflows/deploy.yml/badge.svg)](https://github.com/Khaled4262/Network-Anomaly-Detection-and-Threat-Forecasting-Engine/actions/workflows/deploy.yml)
+[![License](https://img.shields.io/github/license/Khaled4262/Network-Anomaly-Detection-and-Threat-Forecasting-Engine)](#license)
+![API version 0.1.0](https://img.shields.io/badge/API-0.1.0-blue)
 
-NADTFE is a random forest trained on NSL-KDD, served by a FastAPI API and explained by a React dashboard. It classifies individual connection records. It does not capture live packets or forecast.
+![Dashboard showing 100 decision paths that end with 60 trees voting attack and 40 voting normal](docs/dashboard.png)
+*Figure: a close call. Each line is one tree's path to its vote.*
 
-## What it shows
+## What is this?
 
-- **The vote.** Pick a connection and watch it pass through the real model. Each line is one tree's actual decision path, and the answer is checked against the true label.
-- **The clues.** The 41 features are grouped into 11 plain-language clues, with the strongest shown for each side.
-- **The track record.** How many attacks out of 100 it catches, how many it misses, and what changes if it is made more cautious.
-
-Two "Go deeper" sections hold the detail: exact feature contributions that add up to the model's own probability, the questions any single tree asked, a full record editor, and results for every attack type at any threshold.
-
-| Alarm above | Attacks caught | Caught, seen in training | Caught, never seen | Normal traffic flagged |
-|---|---|---|---|---|
-| 50% (default) | 60.8% | 76.8% | 22.0% | 2.7% |
-| 10% | 84.0% | 86.1% | 78.9% | 9.6% |
-
-At the default threshold the model misses most attack types it was not trained on, and all 1,231 password-guessing records. Lowering it recovers many of those for more false alarms. These figures come from the test set itself, so a threshold chosen from them is optimistic.
-
-API version: `0.1.0` · License: MIT (see note below).
+A random forest trained on the NSL-KDD dataset, served by a FastAPI API with a React dashboard. It is for people learning about or evaluating intrusion detection who want to see why a model decided something and what it misses. It scores one record at a time; it does not capture live traffic or forecast.
 
 ## Quick start
 
-Use Python 3.11 and Node.js `^20.19.0 || >=22.12.0`. Run commands from the repository root. The tracked model artifacts support inference without retraining.
+Requires Python 3.11+ and Node.js `^20.19.0 || >=22.12.0`. The trained model is included. Run everything from the repository root.
 
-Create and activate a virtual environment, then start the API:
+**1. Start the API** at `http://127.0.0.1:8000`:
 
 ```bash
 python -m venv .venv
-# Linux/macOS: source .venv/bin/activate
-# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+source .venv/bin/activate        # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 python -m uvicorn src.backend.main:app
 ```
 
-The API listens at `http://127.0.0.1:8000`; interactive request schemas are at `/docs`. Keep this terminal running.
-
-In a second terminal, install and start the frontend:
+**2. Start the dashboard** in a second terminal, then open the URL it prints:
 
 ```bash
 npm --prefix src/frontend ci
 npm --prefix src/frontend run dev
 ```
 
-Open the URL printed by Vite. The dev server proxies `/api` to the API, so no CORS setup is needed.
+**Or use Docker**, with the dashboard at `http://localhost`:
 
-## Architecture
+```bash
+docker compose up --build
+```
+
+TODO: confirm the Docker build. The compose file validates, but the images have not been built since the dashboard rewrite.
+
+## How it works
 
 ```mermaid
 flowchart LR
-D[NSL-KDD files] --> T[Training]
-T --> M[Model and encoder]
-M --> A[FastAPI]
-U[React dashboard] --> A
-A --> U
+  D[NSL-KDD files] --> T[train.py]
+  T --> M[Model and encoder]
+  D --> E[build_evidence.py]
+  M --> E
+  E --> R[Test results and sample records]
+  M --> A[FastAPI API]
+  R --> A
+  A <--> U[React dashboard]
 ```
 
-Training produces artifacts loaded by the API; the dashboard sends records and displays results.
+*Figure: training and evaluation run offline; the API serves their output to the dashboard.*
 
 ```mermaid
 sequenceDiagram
-Browser->>API: POST /predict
-API->>Model: Encode and score
-Model-->>API: Probabilities
-API-->>Browser: Classification and risk score
+  participant D as Dashboard
+  participant A as API
+  participant F as Random forest
+  D->>A: GET /evaluation, GET /replay
+  A-->>D: Test results and sample records
+  D->>A: POST /explain (one record)
+  A->>F: Encode, then follow all 100 trees
+  F-->>A: Path and vote of each tree
+  A-->>D: Risk score, feature contributions, paths
 ```
+
+*Figure: what happens when the dashboard loads and a connection is picked.*
 
 | Endpoint | Returns |
 |---|---|
-| `POST /predict` | Classification, label and `risk_score` for one record |
+| `GET /health` | Whether the model is loaded |
+| `POST /predict` | `classification`, `label` and `risk_score` for one record |
 | `POST /explain` | The same `risk_score`, each feature's contribution, and every tree's path |
 | `GET /evaluation` | Test-set results at every whole-percent threshold |
-| `GET /replay` | 600 randomly sampled test records with true labels, and the four named examples |
-| `GET /health` | Readiness |
+| `GET /replay` | 600 sampled test records with true labels |
 
-`risk_score` is the model's attack-class probability. Contributions come from the change in attack share at each split along a record's path (`src/ml/explain.py`). They describe how the model reached its number, not what caused the traffic.
+`risk_score` is the model's attack probability. Feature contributions add up to it exactly; they explain the model, not the cause of the traffic.
+
+### Results
+
+Measured on all 22,544 records of KDDTest+:
+
+| Alarm when risk is above | Attacks caught | Known attack types | New attack types | Normal traffic flagged |
+|---|---|---|---|---|
+| 50% (default) | 60.8% | 76.8% | 22.0% | 2.7% |
+| 10% | 84.0% | 86.1% | 78.9% | 9.6% |
+
+- A threshold chosen from this table is tuned on the test set, so expect worse results on new data.
+- NSL-KDD is simulated traffic from 1998. These results do not show how the model would perform on a modern network.
 
 ## Configuration
 
-`VITE_API_BASE_URL` sets the browser's API address. Unset, development uses the Vite proxy and builds use `http://127.0.0.1:8000`. See `src/frontend/.env.example`. Vite embeds it at build time.
-
-`NADTFE_EXTRA_ORIGINS` is a comma-separated list of extra browser origins the API accepts. By default only the deployed dashboard is allowed.
+| Variable | Used by | Default | Purpose |
+|---|---|---|---|
+| `VITE_API_BASE_URL` | Dashboard, at build time | `/api` proxy in development, `http://127.0.0.1:8000` in builds, `http://localhost:8000` in Docker | Address the browser uses to reach the API |
+| `NADTFE_EXTRA_ORIGINS` | API, at startup | Empty; `http://localhost` in Docker Compose | Comma-separated browser origins allowed in addition to the deployed dashboard |
 
 ## Usage
 
-Open the dashboard and pick one of the examples, or a random test record. To score your own, open "Go deeper" and edit any value. The API can also be tried at `/docs`.
+Score a sample record with the API running:
 
-After retraining with `python -m src.ml.train`, rebuild the dashboard's evidence with `python -m src.ml.build_evidence`. Both need the NSL-KDD files in `data/`.
+```python
+import requests
 
-Check readiness in PowerShell:
-```powershell
-Invoke-RestMethod http://127.0.0.1:8000/health
+api = "http://127.0.0.1:8000"
+sample = requests.get(f"{api}/replay").json()
+record = dict(zip(sample["columns"], sample["rows"][sample["examples"]["close"]]))
+
+print(requests.post(f"{api}/predict", json=record).json())
+# {'classification': 'attack', 'label': 1, 'risk_score': 0.6}
 ```
 
-The response reports `status` and `model_loaded`. A successful health check does not validate model quality.
+A record needs all 41 NSL-KDD features. The full schema and a request form are at `http://127.0.0.1:8000/docs`.
 
-## Verification
+Stream random test records to the API (needs the dataset, see below):
 
-From the repository root:
+```bash
+python -m src.backend.simulate_stream --n 5 --delay 0
+```
 
-```powershell
+## Screenshots
+
+![Clues that pointed to an attack beside clues that pointed to normal](docs/screenshots/clues.png)
+*Figure: the strongest clues for each side.*
+
+![Three grids of 100 squares showing attacks caught and normal connections flagged](docs/screenshots/track-record.png)
+*Figure: how often the model is right.*
+
+TODO: capture both in a 1440 × 900 browser window:
+
+| Save as | Capture |
+|---|---|
+| `docs/screenshots/clues.png` | "A close call" selected, scrolled to "What did the trees notice?" |
+| `docs/screenshots/track-record.png` | "Can you trust it?" with "51 trees" selected |
+
+## Development
+
+```bash
 python -m unittest test_api test_ml test_explain
 node --test src/frontend/src/api.test.js src/frontend/src/record.test.js src/frontend/src/plain.test.js
 npm --prefix src/frontend run lint
 npm --prefix src/frontend run build
 ```
 
-`test_explain.py` checks that explanations match the model's own predictions, and fails if the evidence files were built from a different model.
+To retrain, place `KDDTrain+.txt` and `KDDTest+.txt` in `data/`, then run both steps. `test_explain` fails if the results were built from a different model.
 
-## Limitations and data
+```bash
+python -m src.ml.train
+python -m src.ml.build_evidence
+```
 
-Predictions depend on the bundled model and its training schema. Validate results against your own data before relying on them.
+Every push to `main` builds both Docker images and publishes them to Docker Hub.
 
-The browser sends submitted records to the configured API. Review your deployment's access, logging and retention practices before using sensitive traffic data.
+## Contributing
 
-NSL-KDD is simulated traffic derived from a 1998 capture. Results on it are a benchmark, not evidence of performance on a modern network.
-
-The full dataset is not tracked. `src/backend/artifacts/replay.json` contains 600 of its test records. Source: M. Tavallaee, E. Bagheri, W. Lu and A. Ghorbani, "A Detailed Analysis of the KDD CUP 99 Data Set", IEEE CISDA 2009.
-
-TODO: Confirm the NSL-KDD redistribution terms and link the download page.
+Open an issue or a pull request against `main`. Run the four checks above first.
 
 ## License
 
-The previous README declared MIT. TODO: Add the full license text and confirm the intended terms.
+TODO: add a `LICENSE` file. An earlier README said MIT, but the repository contains no license text.
+
+Dataset: M. Tavallaee, E. Bagheri, W. Lu and A. Ghorbani, "A Detailed Analysis of the KDD CUP 99 Data Set", IEEE CISDA 2009. `src/backend/artifacts/replay.json` contains 600 of its test records. TODO: confirm the redistribution terms and link the download page.
