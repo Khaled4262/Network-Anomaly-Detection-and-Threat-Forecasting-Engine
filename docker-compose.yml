@@ -1,5 +1,3 @@
-# docker-compose.yml — place at the repo root
-#
 # Local use:      docker compose up --build
 # EC2 use:        set VITE_API_BASE_URL to the instance's public IP/domain
 #                 BEFORE building (see DEPLOYMENT.md) -- it's baked into the
@@ -12,6 +10,9 @@ services:
       dockerfile: Dockerfile.backend
     ports:
       - "8000:8000"
+    environment:
+      # Lets the dashboard container below (served on port 80) call the API.
+      NADTFE_EXTRA_ORIGINS: ${NADTFE_EXTRA_ORIGINS:-http://localhost}
     restart: unless-stopped
 
   frontend:
