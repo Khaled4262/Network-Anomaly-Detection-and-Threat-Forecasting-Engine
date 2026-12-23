@@ -33,7 +33,7 @@ export const FIELD_GROUPS = [
       int("duration", "Duration (seconds)"),
       int("src_bytes", "Source bytes"),
       int("dst_bytes", "Destination bytes"),
-      { name: "land", label: "Land attack (src == dst)", type: "select", options: ["0", "1"] },
+      { name: "land", label: "Same source and destination", type: "select", options: ["0", "1"] },
       int("wrong_fragment", "Wrong fragments"),
       int("urgent", "Urgent packets"),
     ],
@@ -91,9 +91,8 @@ export const FIELD_GROUPS = [
 ];
 
 // Two illustrative starting points -- NOT records pulled from the dataset,
-// just plausible values so the form isn't empty and the demo has a
-// one-click "obviously normal" / "obviously suspicious" contrast. Every
-// field is still editable before submitting.
+// just plausible values for a one-click "obviously normal" / "obviously
+// suspicious" contrast. Every field is still editable.
 export const EXAMPLE_NORMAL = {
   duration: 0, protocol_type: "tcp", service: "http", flag: "SF",
   src_bytes: 215, dst_bytes: 45076, land: 0, wrong_fragment: 0,
@@ -132,3 +131,5 @@ export const EXAMPLE_ATTACK = {
 };
 
 export const ALL_FIELDS = FIELD_GROUPS.flatMap((group) => group.fields);
+
+export const FIELDS_BY_NAME = Object.fromEntries(ALL_FIELDS.map((field) => [field.name, field]));

@@ -1,3 +1,4 @@
+import json
 import os
 from contextlib import asynccontextmanager
 
@@ -6,7 +7,8 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from src.backend.schemas import NetworkLogRecord, PredictionResponse
+from src.backend.schemas import ExplanationResponse, NetworkLogRecord, PredictionResponse
+from src.ml.explain import ForestExplainer
 from src.ml.feature_engineering import apply_encoding, CATEGORICAL_COLUMNS
 
 # Paths are relative to wherever the process is launched from -- same
@@ -14,12 +16,15 @@ from src.ml.feature_engineering import apply_encoding, CATEGORICAL_COLUMNS
 # repo root: python -m uvicorn src.backend.main:app
 MODEL_PATH = os.path.join("models", "rf_baseline.joblib")
 ENCODER_PATH = os.path.join("models", "onehot_encoder.joblib")
+# Written by `python -m src.ml.build_evidence`.
+ARTIFACTS_DIR = os.path.join(os.path.dirname(__file__), "artifacts")
 
 # Populated at startup by load_artifacts(); left as None until then so
 # /health can report readiness instead of crashing on import.
 model = None
 encoder = None
 model_columns = None
+explainer = None
 
 
 def load_artifacts() -> None:
@@ -28,13 +33,15 @@ def load_artifacts() -> None:
     Both come from train.py's output -- the model was fit on the encoder's
     exact column layout, so they're only ever valid loaded together.
     """
-    global model, encoder, model_columns
+    global model, encoder, model_columns, explainer
     try:
         # Publish the matching artifacts only after both and the feature names load.
         loaded_model = joblib.load(MODEL_PATH)
         loaded_encoder = joblib.load(ENCODER_PATH)
         loaded_columns = list(loaded_model.feature_names_in_)
+        loaded_explainer = ForestExplainer(loaded_model, loaded_encoder, CATEGORICAL_COLUMNS)
         model, encoder, model_columns = loaded_model, loaded_encoder, loaded_columns
+        explainer = loaded_explainer
     except FileNotFoundError as e:
         raise RuntimeError(
             f"Could not load model/encoder artifacts ({e}). "
@@ -56,11 +63,19 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Permissive for local dev so the React frontend (running on a different
-# port) can call this freely. Tighten allow_origins before any real deploy.
+# Only the deployed dashboard may call this from a browser by default. The Vite
+# dev server proxies its API calls, so it needs no entry here. Anything else
+# (docker compose on localhost, a second domain) is listed, comma-separated,
+# in NADTFE_EXTRA_ORIGINS.
+ALLOWED_ORIGINS = ["http://16.52.234.137"] + [
+    origin.strip()
+    for origin in os.getenv("NADTFE_EXTRA_ORIGINS", "").split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://16.52.234.137"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -75,9 +90,8 @@ def health():
     }
 
 
-@app.post("/predict", response_model=PredictionResponse)
-def predict(record: NetworkLogRecord):
-    """Scores one network connection record as normal or attack traffic."""
+def encode_record(record: NetworkLogRecord) -> pd.DataFrame:
+    """Turns one raw record into the single-row frame the model was fit on."""
     if model is None or encoder is None:
         raise HTTPException(status_code=503, detail="Model not loaded yet.")
 
@@ -91,7 +105,13 @@ def predict(record: NetworkLogRecord):
     # Defensive alignment to the model's exact training-time column layout --
     # same guarantee the train/test assertion in train.py checks, just
     # enforced here instead of only asserted.
-    encoded_df = encoded_df.reindex(columns=model_columns, fill_value=0)
+    return encoded_df.reindex(columns=model_columns, fill_value=0)
+
+
+@app.post("/predict", response_model=PredictionResponse)
+def predict(record: NetworkLogRecord):
+    """Scores one network connection record as normal or attack traffic."""
+    encoded_df = encode_record(record)
 
     # One forest pass: RandomForest.predict() is just argmax over
     # predict_proba(), so derive the label from the probabilities.
@@ -104,3 +124,36 @@ def predict(record: NetworkLogRecord):
         label=prediction,
         risk_score=probability_attack,
     )
+
+
+@app.post("/explain", response_model=ExplanationResponse)
+def explain(record: NetworkLogRecord):
+    """Scores one record and returns every tree's path and each feature's share.
+
+    risk_score is the same number /predict returns for the same record.
+    """
+    encoded_df = encode_record(record)
+    return explainer.explain(encoded_df.iloc[0].to_numpy(dtype=float))
+
+
+def read_artifact(name: str) -> dict:
+    try:
+        with open(os.path.join(ARTIFACTS_DIR, name), encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail=f"{name} is missing. Run `python -m src.ml.build_evidence` to create it.",
+        )
+
+
+@app.get("/evaluation")
+def evaluation():
+    """Held-out test results at every whole-percent alarm threshold."""
+    return read_artifact("evaluation.json")
+
+
+@app.get("/replay")
+def replay():
+    """A random sample of held-out test records, their labels, and named examples."""
+    return read_artifact("replay.json")

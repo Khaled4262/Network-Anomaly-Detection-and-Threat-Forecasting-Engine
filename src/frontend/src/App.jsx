@@ -1,130 +1,281 @@
-import { useEffect, useState } from "react";
-import RecordForm from "./components/RecordForm";
-import ResultPanel from "./components/ResultPanel";
-import HistoryTable from "./components/HistoryTable";
-import { ALL_FIELDS, EXAMPLE_NORMAL, EXAMPLE_ATTACK } from "./fields";
-import { classifyRecord, checkHealth} from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { API_BASE_URL, explainRecord, fetchEvaluation, fetchReplay } from "./api";
+import { ATTACK_STORIES } from "./attacks";
+import Clues from "./components/Clues";
+import Evidence from "./components/Evidence";
+import ForestChart from "./components/ForestChart";
+import Hundred from "./components/Hundred";
+import RecordEditor from "./components/RecordEditor";
+import Reasons from "./components/Reasons";
+import TreePath from "./components/TreePath";
+import { describe } from "./plain";
+import { toFormValues, toPayload } from "./record";
+import { isAlarm, outcome, percent, scoreAt } from "./verdict";
 
-// Form inputs are controlled as strings (HTML inputs are always strings
-// under the hood); this converts a "real" record object into that shape.
-function toFormValues(record) {
-  const values = {};
-  for (const field of ALL_FIELDS) {
-    values[field.name] = String(record[field.name]);
-  }
-  return values;
-}
+const EXAMPLES = [
+  { key: "close", label: "A close call" },
+  { key: "clear", label: "A clear attack" },
+  { key: "ordinary", label: "An ordinary visit" },
+  { key: "wrong", label: "One it gets wrong" },
+];
+// The API's own rule: an attack is anything over half.
+const MAJORITY = 50;
+const BARS = [
+  { threshold: MAJORITY, label: "51 trees" },
+  { threshold: 10, label: "11 trees" },
+  { threshold: 3, label: "4 trees" },
+];
+const REASON_ROWS = 7;
 
+const topFeatures = (analysis) => analysis.contributions.slice(0, REASON_ROWS).map((c) => c.feature);
 
-// API's NetworkLogRecord schema expects.
-function toPayload(values) {
-  const payload = {};
-  for (const field of ALL_FIELDS) {
-    const raw = values[field.name];
-    if (field.type === "number-int") {
-      payload[field.name] = parseInt(raw, 10) || 0;
-    } else if (field.type === "number-float") {
-      payload[field.name] = parseFloat(raw) || 0;
-    } else {
-      payload[field.name] = raw;
-    }
-  }
-  return payload;
-}
-function makeId() {
-  return crypto.randomUUID
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+function Truth({ risk, target, isNewKind }) {
+  if (target === null) return <p>You made this one, so there is no right answer to compare with.</p>;
+  const result = outcome(risk, target, MAJORITY);
+  const right = result === "caught" || result === "passed";
+  return (
+    <p>
+      <strong>{right ? "It got this right." : "It got this wrong."}</strong>{" "}
+      {target === "normal"
+        ? "This was a normal connection."
+        : `It was ${ATTACK_STORIES[target] ?? "an attack"}.`}
+      {isNewKind && " The trees had never seen this kind of attack before."}
+    </p>
+  );
 }
 
 export default function App() {
-  const [values, setValues] = useState(() => toFormValues(EXAMPLE_NORMAL));
-  const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState(null);
-  const [history, setHistory] = useState([]);
-  const [apiStatus, setApiStatus] = useState("checking");
+  const [evaluation, setEvaluation] = useState(null);
+  const [sample, setSample] = useState(null);
+  const [loadError, setLoadError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const [threshold, setThreshold] = useState(MAJORITY);
 
-  useEffect(() => {
-    checkHealth()
-      .then((health) => setApiStatus(health.model_loaded ? "ok" : "not_ready"))
-      .catch(() => setApiStatus("down"));
+  // The connection on screen: { analysis, record, target, choice, drawKey }.
+  const [view, setView] = useState(null);
+  const [values, setValues] = useState(null);
+  const [errors, setErrors] = useState({});
+  const [scoreError, setScoreError] = useState(null);
+  const [features, setFeatures] = useState([]);
+  const [tree, setTree] = useState(0);
+  const pending = useRef(null);
+
+  // Scores a record, replacing any earlier request still in flight.
+  const score = useCallback((record, onDone, delay = 0) => {
+    pending.current?.abort();
+    const abort = new AbortController();
+    pending.current = abort;
+    setTimeout(async () => {
+      if (abort.signal.aborted) return;
+      try {
+        const analysis = await explainRecord(record, abort.signal);
+        if (abort.signal.aborted) return;
+        setScoreError(null);
+        onDone(analysis);
+      } catch (err) {
+        if (!abort.signal.aborted) setScoreError(err.message);
+      }
+    }, delay);
   }, []);
 
-  function handleFieldChange(name, value) {
-    setValues((prev) => ({ ...prev, [name]: value }));
-  }
+  const open = useCallback(
+    (record, target, choice) =>
+      score(record, (analysis) => {
+        setView({ analysis, record, target, choice, drawKey: `${choice}-${Date.now()}` });
+        setValues(toFormValues(record));
+        setFeatures(topFeatures(analysis));
+        setErrors({});
+      }),
+    [score],
+  );
 
-  function handleLoadExample(which) {
-    setValues(toFormValues(which === "attack" ? EXAMPLE_ATTACK : EXAMPLE_NORMAL));
-    setResult(null);
-    setError(null);
-  }
+  const openSample = useCallback(
+    (data, index, choice) => {
+      const record = Object.fromEntries(data.columns.map((name, i) => [name, data.rows[index][i]]));
+      open(record, data.targets[index], choice);
+    },
+    [open],
+  );
 
-  async function handleSubmit(e) {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
+  useEffect(() => {
+    let stale = false;
+    Promise.all([fetchEvaluation(), fetchReplay()])
+      .then(([evaluationData, sampleData]) => {
+        if (stale) return;
+        setEvaluation(evaluationData);
+        setSample(sampleData);
+        setLoadError(null);
+        openSample(sampleData, sampleData.examples.close, "close");
+      })
+      .catch((err) => !stale && setLoadError(err.message));
+    return () => {
+      stale = true;
+    };
+  }, [attempt, openSample]);
 
-    const payload = toPayload(values);
-
-    try {
-      const prediction = await classifyRecord(payload);
-      setResult(prediction);
-      setHistory((prev) => [
-        {
-          id: makeId(),
-          time: new Date().toLocaleTimeString(),
-          service: payload.service,
-          flag: payload.flag,
-          classification: prediction.classification,
-          risk_score: prediction.risk_score,
-        },
-        ...prev,
-      ].slice(0, 8));
-    } catch (err) {
-      setError(err.message);
-      setResult(null);
-    } finally {
-      setLoading(false);
+  function handleEdit(name, value) {
+    const nextValues = { ...values, [name]: value };
+    const { payload, errors: nextErrors } = toPayload(nextValues);
+    setValues(nextValues);
+    setErrors(nextErrors);
+    if (!payload) {
+      pending.current?.abort();
+      return;
     }
+    score(
+      payload,
+      (analysis) => setView((previous) => ({ ...previous, analysis, record: payload, target: null, choice: "own" })),
+      180,
+    );
   }
+
+  if (loadError) {
+    return (
+      <main className="offline">
+        <p className="wordmark">NADTFE</p>
+        <h1>The model isn't answering.</h1>
+        <p>The page couldn't load from <code>{API_BASE_URL}</code>: {loadError}.</p>
+        {import.meta.env.DEV && (
+          <p>Start the API from the repository root with <code>python -m uvicorn src.backend.main:app</code>, then try again.</p>
+        )}
+        <button type="button" className="button button--strong" onClick={() => setAttempt(attempt + 1)}>Try again</button>
+      </main>
+    );
+  }
+
+  if (!view || !evaluation) return <main className="offline" aria-busy="true"><p className="wordmark">NADTFE</p></main>;
+
+  const { analysis, record, target, choice, drawKey } = view;
+  const total = analysis.trees.length;
+  const votes = analysis.trees.filter((t) => t.path.at(-1) > 0.5).length;
+  const alarm = isAlarm(analysis.risk_score, MAJORITY);
+  const isNewKind = evaluation.attacks.some((row) => row.name === target && !row.seen);
+  const summary = describe(record);
+  const totals = scoreAt(evaluation, threshold);
 
   return (
-    <div className="app">
-      <header className="app-header">
-        <div>
-          <h1>NADTFE</h1>
-          <p className="app-subtitle">Network Anomaly Detection &amp; Threat Forecasting Engine</p>
-        </div>
-        <div className={`api-status api-status--${apiStatus}`}>
-          <span className="api-status-dot" />
-          {apiStatus === "checking" && "Checking API..."}
-          {apiStatus === "ok" && "API connected"}
-          {apiStatus === "not_ready" && "API unconnected"}
-          {apiStatus === "down" && `API unreachable (${API_BASE_URL})`}
-        </div>
+    <>
+      <header className="masthead">
+        <p className="wordmark">NADTFE</p>
+        <p className="masthead-name">Network Anomaly Detection and Threat Forecasting Engine</p>
       </header>
 
-      <main className="app-main">
-        <section className="form-section">
-          <RecordForm
-            values={values}
-            onChange={handleFieldChange}
-            onSubmit={handleSubmit}
-            onLoadExample={handleLoadExample}
-            loading={loading}
-          />
+      <main>
+        <section className="stage">
+          <h1>Is this connection an attack?</h1>
+          <p className="lead">
+            Computers connect to each other all day, and a few of those connections are attacks.
+            NADTFE shows each one to 100 decision trees. Every tree votes, and the majority wins.
+          </p>
+
+          <div className="examples" role="group" aria-label="Pick a connection">
+            {EXAMPLES.map((example) => (
+              <button
+                key={example.key}
+                type="button"
+                className="button"
+                aria-pressed={choice === example.key}
+                onClick={() => openSample(sample, sample.examples[example.key], example.key)}
+              >
+                {example.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="button"
+              aria-pressed={choice === "random"}
+              onClick={() => openSample(sample, Math.floor(Math.random() * sample.rows.length), "random")}
+            >
+              Random
+            </button>
+          </div>
+          {scoreError && <p className="problem" role="alert">Couldn't check that connection: {scoreError}</p>}
+
+          <div className="stage-main">
+            <div>
+              <p className="connection"><strong>{summary.kind}</strong> {summary.detail}</p>
+              <ForestChart analysis={analysis} votes={votes} drawKey={drawKey} />
+              <p className="caption">
+                Each line is one tree asking yes-or-no questions. An answer that looks like an attack moves it up. One that looks normal moves it down.
+              </p>
+            </div>
+            <div className="verdict" role="status">
+              <p>{votes} of {total} trees say attack.</p>
+              <p className={`verdict-word verdict-word--${alarm ? "attack" : "normal"}`}>{alarm ? "Attack" : "Normal"}</p>
+              <Truth risk={analysis.risk_score} target={target} isNewKind={isNewKind} />
+            </div>
+          </div>
         </section>
 
-        <section className="result-section">
-          <h2>Prediction</h2>
-          <div role="status" aria-atomic="true"><ResultPanel result={result} error={error} loading={loading} /></div>
+        <section className="why">
+          <h2>What did the trees notice?</h2>
+          <p className="lead">The clues that moved the trees most. A longer bar means a stronger clue.</p>
+          <Clues analysis={analysis} record={record} />
 
-          <h2>Recent predictions (this session)</h2>
-          <HistoryTable history={history} />
+          <details className="more">
+            <summary>Go deeper: exact numbers, single trees, and editing this connection</summary>
+            <div className="why-main">
+              <div>
+                <Reasons analysis={analysis} features={features} values={values} errors={errors} onChange={handleEdit} />
+                <p className="why-result" role="status">
+                  {Object.keys(errors).length > 0
+                    ? "Fix the marked value to check this connection."
+                    : `${alarm ? "Attack" : "Normal"}, ${percent(analysis.risk_score)} risk. Change any value and all ${total} trees vote again.`}
+                </p>
+              </div>
+              <TreePath analysis={analysis} tree={tree} onSelect={setTree} />
+            </div>
+            <RecordEditor values={values} errors={errors} onChange={handleEdit} onLoad={(example) => open(example, null, "own")} />
+          </details>
+        </section>
+
+        <section className="trust">
+          <h2>Can you trust it?</h2>
+          <p className="lead">
+            It is good at attacks it has seen before and weaker on new ones. You can make it more cautious, but then it raises more false alarms.
+          </p>
+
+          <div className="bar-choice" role="group" aria-labelledby="bar-label">
+            <p id="bar-label">Raise the alarm when at least</p>
+            <div className="choices">
+              {BARS.map((bar) => (
+                <button
+                  key={bar.threshold}
+                  type="button"
+                  className="button"
+                  aria-pressed={threshold === bar.threshold}
+                  onClick={() => setThreshold(bar.threshold)}
+                >
+                  {bar.label}
+                </button>
+              ))}
+            </div>
+            <p>say attack</p>
+          </div>
+
+          <div className="hundreds">
+            <Hundred title="Attacks it has seen before" share={totals.seen.recall} result="caught" tone="attack" />
+            <Hundred title="New kinds of attack" share={totals.unseen.recall} result="caught" tone="attack" />
+            <Hundred title="Normal connections" share={totals.falseAlarmRate} result="flagged by mistake" tone="alarm" />
+          </div>
+          <p className="note">
+            Measured on {evaluation.test_records.toLocaleString("en-US")} connections it was not trained on. They come from NSL-KDD, a public research dataset of simulated traffic, so a real modern network would give different results.
+          </p>
+
+          <details className="more">
+            <summary>Go deeper: every attack type and the full test results</summary>
+            <Evidence evaluation={evaluation} threshold={threshold} onThreshold={setThreshold} />
+          </details>
         </section>
       </main>
-    </div>
+
+      <footer className="colophon">
+        <p>
+          Random forest: {evaluation.model.trees} trees, {evaluation.model.nodes.toLocaleString("en-US")} nodes, trained on{" "}
+          {evaluation.model.train_records.toLocaleString("en-US")} NSL-KDD records.
+        </p>
+        <p>Data: Tavallaee, Bagheri, Lu and Ghorbani, "A Detailed Analysis of the KDD CUP 99 Data Set", IEEE CISDA 2009.</p>
+      </footer>
+    </>
   );
 }

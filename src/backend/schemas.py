@@ -81,3 +81,33 @@ class PredictionResponse(BaseModel):
     classification: str  # "normal" or "attack"
     label: int            # 0 = normal, 1 = attack -- same encoding train.py used
     risk_score: float     # model's predicted probability of the "attack" class
+
+
+class FeatureContribution(BaseModel):
+    feature: str
+    contribution: float   # signed change in P(attack) credited to this feature
+
+
+class ModelColumn(BaseModel):
+    feature: str           # raw NSL-KDD feature name
+    category: str | None   # set when the column is a one-hot of that feature
+
+
+class TreePath(BaseModel):
+    path: list[float]      # P(attack) at each node, root first
+    # [index into columns, threshold, went left], one per split, so this is
+    # always one shorter than path. Left means value <= threshold.
+    splits: list[tuple[int, float, bool]]
+
+
+class ExplanationResponse(BaseModel):
+    """Response returned by POST /explain.
+
+    base_rate + sum of contributions == risk_score.
+    """
+
+    base_rate: float
+    risk_score: float
+    contributions: list[FeatureContribution]  # largest effect first
+    columns: list[ModelColumn]
+    trees: list[TreePath]

@@ -1,4 +1,6 @@
-const API_BASE_URL = import.meta.env?.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+// In development the default goes through the Vite proxy (see vite.config.js).
+export const API_BASE_URL =
+  import.meta.env?.VITE_API_BASE_URL || (import.meta.env?.DEV ? "/api" : "http://127.0.0.1:8000");
 
 export async function parseErrorDetail(response) {
   try {
@@ -21,30 +23,25 @@ export async function parseErrorDetail(response) {
   }
 }
 
-// Posts one network connection record to POST /predict and returns
-// { classification, label, risk_score }.
-export async function classifyRecord(record) {
-  const response = await fetch(`${API_BASE_URL}/predict`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(record),
-  });
-
+async function request(path, options) {
+  const response = await fetch(`${API_BASE_URL}${path}`, options);
   if (!response.ok) {
     throw new Error(await parseErrorDetail(response));
   }
-
   return response.json();
 }
 
-// Hits GET /health -- used on load to show whether the backend is reachable
-// and whether it finished loading the model/encoder.
-export async function checkHealth() {
-  const response = await fetch(`${API_BASE_URL}/health`);
-  if (!response.ok) {
-    throw new Error(`Health check failed with status ${response.status}`);
-  }
-  return response.json();
-}
+// Scores one record and returns every tree's path plus each feature's share.
+export const explainRecord = (record, signal) =>
+  request("/explain", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(record),
+    signal,
+  });
 
-export { API_BASE_URL };
+// Held-out test results at every whole-percent threshold.
+export const fetchEvaluation = () => request("/evaluation");
+
+// A random sample of held-out records with their true labels.
+export const fetchReplay = () => request("/replay");
