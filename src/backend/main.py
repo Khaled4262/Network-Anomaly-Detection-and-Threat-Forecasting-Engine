@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.backend.schemas import ExplanationResponse, NetworkLogRecord, PredictionResponse
+from src.ml.anomaly import AnomalyDetector
 from src.ml.explain import ForestExplainer
 from src.ml.feature_engineering import apply_encoding, CATEGORICAL_COLUMNS
 
@@ -25,6 +26,7 @@ model = None
 encoder = None
 model_columns = None
 explainer = None
+detector = None
 
 
 def load_artifacts() -> None:
@@ -33,15 +35,19 @@ def load_artifacts() -> None:
     Both come from train.py's output -- the model was fit on the encoder's
     exact column layout, so they're only ever valid loaded together.
     """
-    global model, encoder, model_columns, explainer
+    global model, encoder, model_columns, explainer, detector
     try:
         # Publish the matching artifacts only after both and the feature names load.
         loaded_model = joblib.load(MODEL_PATH)
         loaded_encoder = joblib.load(ENCODER_PATH)
         loaded_columns = list(loaded_model.feature_names_in_)
         loaded_explainer = ForestExplainer(loaded_model, loaded_encoder, CATEGORICAL_COLUMNS)
+        # Written by `python -m src.ml.anomaly`; only valid for the same columns.
+        loaded_detector = AnomalyDetector.load(os.path.join(ARTIFACTS_DIR, "detector.json"))
+        if loaded_detector.columns != loaded_columns:
+            raise RuntimeError("detector.json doesn't match the model. Run `python -m src.ml.anomaly`.")
         model, encoder, model_columns = loaded_model, loaded_encoder, loaded_columns
-        explainer = loaded_explainer
+        explainer, detector = loaded_explainer, loaded_detector
     except FileNotFoundError as e:
         raise RuntimeError(
             f"Could not load model/encoder artifacts ({e}). "
@@ -110,7 +116,10 @@ def encode_record(record: NetworkLogRecord) -> pd.DataFrame:
 
 @app.post("/predict", response_model=PredictionResponse)
 def predict(record: NetworkLogRecord):
-    """Scores one network connection record as normal or attack traffic."""
+    """Scores one network connection record as normal or attack traffic.
+
+    It is an attack if the forest says so, or if it looks unlike normal traffic.
+    """
     encoded_df = encode_record(record)
 
     # One forest pass: RandomForest.predict() is just argmax over
@@ -119,21 +128,46 @@ def predict(record: NetworkLogRecord):
     prediction = int(model.classes_[probabilities.argmax()])
     probability_attack = float(probabilities[list(model.classes_).index(1)])
 
+    unusual = second_check(encoded_df)["unusual"] if detector is not None else False
+    attack = prediction == 1 or unusual
+
     return PredictionResponse(
-        classification="attack" if prediction == 1 else "normal",
-        label=prediction,
+        classification="attack" if attack else "normal",
+        label=int(attack),
         risk_score=probability_attack,
+        unusual=unusual,
     )
+
+
+def second_check(encoded_df: pd.DataFrame) -> dict:
+    """Asks the detector how unlike normal traffic a record is, and why."""
+    errors = detector.errors(encoded_df.to_numpy(dtype=float))[0]
+    score = float(errors.mean())
+    shares = {}
+    for name, error in zip(model_columns, errors):
+        # One-hot columns are named feature_category; report the raw feature.
+        feature = next((c for c in CATEGORICAL_COLUMNS if name.startswith(f"{c}_")), name)
+        shares[feature] = shares.get(feature, 0.0) + float(error)
+    total = sum(shares.values()) or 1.0
+    ranked = sorted(shares.items(), key=lambda item: -item[1])
+    return {
+        "score": score,
+        "threshold": detector.threshold,
+        "unusual": score > detector.threshold,
+        "drivers": [{"feature": f, "share": e / total} for f, e in ranked],
+    }
 
 
 @app.post("/explain", response_model=ExplanationResponse)
 def explain(record: NetworkLogRecord):
-    """Scores one record and returns every tree's path and each feature's share.
+    """Scores one record: every tree's path, each feature's share, and the second check.
 
     risk_score is the same number /predict returns for the same record.
     """
     encoded_df = encode_record(record)
-    return explainer.explain(encoded_df.iloc[0].to_numpy(dtype=float))
+    result = explainer.explain(encoded_df.iloc[0].to_numpy(dtype=float))
+    result["second_check"] = second_check(encoded_df)
+    return result
 
 
 def read_artifact(name: str) -> dict:

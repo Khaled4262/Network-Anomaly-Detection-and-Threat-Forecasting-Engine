@@ -65,7 +65,7 @@ export default function Reasons({ analysis, features, values, errors, onChange }
           <td className="number">{points(rest)}</td>
         </tr>
         <tr className="reason-total">
-          <th scope="row" colSpan={3}>Risk score</th>
+          <th scope="row" colSpan={3}>Tree risk score</th>
           <td className="number">{(analysis.risk_score * 100).toFixed(1)}</td>
         </tr>
       </tbody>

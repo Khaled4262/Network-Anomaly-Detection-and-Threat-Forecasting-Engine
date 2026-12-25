@@ -11,7 +11,7 @@ Classifies network connection records as normal or attack, and shows how the mod
 
 ## What is this?
 
-A random forest trained on the NSL-KDD dataset, served by a FastAPI API with a React dashboard. It is for people learning about or evaluating intrusion detection who want to see why a model decided something and what it misses. It scores one record at a time; it does not capture live traffic or forecast.
+A random forest plus an anomaly detector, trained on the NSL-KDD dataset and served by a FastAPI API with a React dashboard. It is for people learning about or evaluating intrusion detection who want to see why a model decided something and what it misses. The forest knows the attacks it was trained on; the detector only knows what normal traffic looks like, and either can raise the alarm. It scores one record at a time; it does not capture live traffic or forecast.
 
 ## Quick start
 
@@ -39,8 +39,6 @@ npm --prefix src/frontend run dev
 docker compose up --build
 ```
 
-TODO: confirm the Docker build. The compose file validates, but the images have not been built since the dashboard rewrite.
-
 ## How it works
 
 ```mermaid
@@ -49,7 +47,11 @@ flowchart LR
   T --> M[Model and encoder]
   D --> E[build_evidence.py]
   M --> E
-  E --> R[Test results and sample records]
+  D --> P[anomaly.py]
+  P --> S[Detector]
+  S --> E
+  S --> A
+  E --> R[Results and samples]
   M --> A[FastAPI API]
   R --> A
   A <--> U[React dashboard]
@@ -67,7 +69,8 @@ sequenceDiagram
   D->>A: POST /explain (one record)
   A->>F: Encode, then follow all 100 trees
   F-->>A: Path and vote of each tree
-  A-->>D: Risk score, feature contributions, paths
+  A->>A: Ask the detector if it looks normal
+  A-->>D: Risk score, paths, second check
 ```
 
 *Figure: what happens when the dashboard loads and a connection is picked.*
@@ -75,24 +78,25 @@ sequenceDiagram
 | Endpoint | Returns |
 |---|---|
 | `GET /health` | Whether the model is loaded |
-| `POST /predict` | `classification`, `label` and `risk_score` for one record |
-| `POST /explain` | The same `risk_score`, each feature's contribution, and every tree's path |
+| `POST /predict` | `classification`, `label`, `risk_score` and `unusual` for one record |
+| `POST /explain` | The same `risk_score`, each feature's contribution, every tree's path, and the second check |
 | `GET /evaluation` | Test-set results at every whole-percent threshold |
 | `GET /replay` | 600 sampled test records with true labels |
 
-`risk_score` is the model's attack probability. Feature contributions add up to it exactly; they explain the model, not the cause of the traffic.
+`risk_score` is the forest's attack probability. `unusual` is true when the detector finds the record unlike normal traffic. A record is classified as an attack if the risk is above 0.5 or it is unusual. Feature contributions add up to it exactly; they explain the model, not the cause of the traffic.
 
 ### Results
 
-Measured on all 22,544 records of KDDTest+:
+Measured on all 22,544 records of KDDTest+, with the alarm at its default of 50% risk:
 
-| Alarm when risk is above | Attacks caught | Known attack types | New attack types | Normal traffic flagged |
-|---|---|---|---|---|
-| 50% (default) | 60.8% | 76.8% | 22.0% | 2.7% |
-| 10% | 84.0% | 86.1% | 78.9% | 9.6% |
+| | Accuracy | Attacks caught | Known attack types | New attack types | Normal traffic flagged |
+|---|---|---|---|---|---|
+| Forest alone | 76.5% | 60.8% | 76.8% | 22.0% | 2.7% |
+| Forest and detector | 91.4% | 91.8% | 97.5% | 77.9% | 9.1% |
 
-- A threshold chosen from this table is tuned on the test set, so expect worse results on new data.
-- NSL-KDD is simulated traffic from 1998. These results do not show how the model would perform on a modern network.
+- The detector uses PCA fitted on normal training records only. Its alarm line is chosen from training data, by holding out whole attack types, with a target of at most 5% false alarms. On the test set it flags more normal traffic than that.
+- The 5% limit was added after an earlier, unlimited setting had been scored on the test set (91.4% accuracy, 11.7% flagged).
+- NSL-KDD is simulated traffic from 1998. These results do not show how the system would perform on a modern network.
 
 ## Configuration
 
@@ -113,7 +117,7 @@ sample = requests.get(f"{api}/replay").json()
 record = dict(zip(sample["columns"], sample["rows"][sample["examples"]["close"]]))
 
 print(requests.post(f"{api}/predict", json=record).json())
-# {'classification': 'attack', 'label': 1, 'risk_score': 0.6}
+# {'classification': 'attack', 'label': 1, 'risk_score': 0.6, 'unusual': True}
 ```
 
 A record needs all 41 NSL-KDD features. The full schema and a request form are at `http://127.0.0.1:8000/docs`.
@@ -148,10 +152,11 @@ npm --prefix src/frontend run lint
 npm --prefix src/frontend run build
 ```
 
-To retrain, place `KDDTrain+.txt` and `KDDTest+.txt` in `data/`, then run both steps. `test_explain` fails if the results were built from a different model.
+To retrain, place `KDDTrain+.txt` and `KDDTest+.txt` in `data/`, then run all three steps. `test_explain` fails if the results were built from a different model or detector.
 
 ```bash
 python -m src.ml.train
+python -m src.ml.anomaly
 python -m src.ml.build_evidence
 ```
 

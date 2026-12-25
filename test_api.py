@@ -22,7 +22,7 @@ class PredictionTests(unittest.TestCase):
         model.classes_ = np.array([1, 0])
         model.predict_proba.return_value = np.array([[0.8, 0.2]])
         encoded = pd.DataFrame({"extra": [9], "kept": [2]})
-        with patch.multiple(main, model=model, encoder=object(), model_columns=["kept", "missing"]):
+        with patch.multiple(main, model=model, encoder=object(), model_columns=["kept", "missing"], detector=None):
             with patch.object(main, "apply_encoding", return_value=encoded):
                 result = main.predict(self.record)
         sent = model.predict_proba.call_args.args[0]

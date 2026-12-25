@@ -129,6 +129,19 @@ export const CLUES = [
   { title: "Pattern of recent connections", features: Object.keys(PATTERN), say: (r, main) => `${share(r[main])} ${PATTERN[main]}.` },
 ];
 
+// What the second check found odd: the groups holding most of its score.
+export function findOddities(drivers, record, limit = 2) {
+  const share = Object.fromEntries(drivers.map((d) => [d.feature, d.share]));
+  return CLUES.map((clue) => {
+    const main = clue.features.reduce((best, name) => (share[name] > share[best] ? name : best));
+    const total = clue.features.reduce((sum, name) => sum + share[name], 0);
+    return { title: clue.title, text: clue.say(record, main), share: total };
+  })
+    .sort((a, b) => b.share - a.share)
+    .filter((clue) => clue.share >= 0.1)
+    .slice(0, limit);
+}
+
 // The strongest clues each way, in points of risk out of 100. Anything under
 // one point is left out: it didn't matter.
 export function findClues(contributions, record, limit = 3) {

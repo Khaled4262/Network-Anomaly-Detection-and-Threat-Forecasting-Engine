@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { ATTACK_NOTES } from "../attacks";
-import { percent, scoreAt } from "../verdict";
+import { flagged, percent, scoreAt } from "../verdict";
 
 const number = (value) => value.toLocaleString("en-US");
 const BIN = 2;
@@ -29,7 +29,7 @@ function RiskHistogram({ evaluation, threshold }) {
   return (
     <figure className="histogram">
       <figcaption>
-        <h3>Where the test records land</h3>
+        <h3>Where the tree vote alone puts the test records</h3>
         <p className="key">
           <span className="swatch swatch--attack" /> Real attacks
           <span className="swatch swatch--normal" /> Real normal traffic
@@ -102,7 +102,7 @@ function AttackTable({ title, summary, rows, threshold }) {
       </thead>
       <tbody>
         {rows.map((row) => {
-          const recall = row.above[threshold] / row.total;
+          const recall = flagged(row, threshold) / row.total;
           return (
             <tr key={row.name}>
               <th scope="row">
@@ -172,7 +172,8 @@ export default function Evidence({ evaluation, threshold, onThreshold }) {
 
       <p className="note evidence-note">
         Pick a threshold here and you have tuned on the test set, so expect worse results on new traffic.
-        Risk is the average of all 100 trees, which is almost always the same as the share that vote attack.
+        Risk is the average of all 100 trees, which is almost always the same as the share that vote attack. Caught
+        and flagged counts include the second check.
       </p>
     </div>
   );
