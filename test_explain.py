@@ -20,7 +20,7 @@ class ExplanationTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        main.model = main.encoder = main.model_columns = main.explainer = None
+        main.model = main.encoder = main.model_columns = main.explainer = main.detector = None
 
     def test_risk_matches_predict(self):
         for record in self.records:
@@ -43,7 +43,21 @@ class ExplanationTests(unittest.TestCase):
         for tree in result["trees"]:
             self.assertEqual(len(tree["splits"]), len(tree["path"]) - 1)
 
+    def test_either_check_raises_the_alarm(self):
+        for record in self.records:
+            forest = main.explain(record)
+            answer = main.predict(record)
+            self.assertEqual(answer.unusual, forest["second_check"]["unusual"])
+            expected = forest["risk_score"] > 0.5 or answer.unusual
+            self.assertEqual(answer.classification == "attack", expected)
+
+    def test_second_check_accounts_for_every_feature(self):
+        drivers = main.explain(self.records[0])["second_check"]["drivers"]
+        self.assertEqual({d["feature"] for d in drivers}, set(NetworkLogRecord.model_fields))
+        self.assertAlmostEqual(sum(d["share"] for d in drivers), 1.0, places=9)
+
     def test_evaluation_was_built_from_the_tracked_model(self):
+        self.assertEqual(main.evaluation()["detector"]["sha256"], file_sha256("src/backend/artifacts/detector.json"))
         self.assertEqual(main.evaluation()["model"]["sha256"], file_sha256(main.MODEL_PATH))
 
 

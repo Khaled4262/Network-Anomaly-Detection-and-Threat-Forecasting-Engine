@@ -6,16 +6,18 @@ import Evidence from "./components/Evidence";
 import ForestChart from "./components/ForestChart";
 import Hundred from "./components/Hundred";
 import RecordEditor from "./components/RecordEditor";
+import SecondCheck from "./components/SecondCheck";
 import Reasons from "./components/Reasons";
 import TreePath from "./components/TreePath";
 import { describe } from "./plain";
 import { toFormValues, toPayload } from "./record";
-import { isAlarm, outcome, percent, scoreAt } from "./verdict";
+import { isAlarm, outcome, percent, scoreAt, treesOnly } from "./verdict";
 
 const EXAMPLES = [
   { key: "close", label: "A close call" },
   { key: "clear", label: "A clear attack" },
   { key: "ordinary", label: "An ordinary visit" },
+  { key: "second", label: "Only the second check catches it" },
   { key: "wrong", label: "One it gets wrong" },
 ];
 // The API's own rule: an attack is anything over half.
@@ -29,9 +31,9 @@ const REASON_ROWS = 7;
 
 const topFeatures = (analysis) => analysis.contributions.slice(0, REASON_ROWS).map((c) => c.feature);
 
-function Truth({ risk, target, isNewKind }) {
+function Truth({ risk, unusual, target, isNewKind }) {
   if (target === null) return <p>You made this one, so there is no right answer to compare with.</p>;
-  const result = outcome(risk, target, MAJORITY);
+  const result = outcome(risk, target, MAJORITY, unusual);
   const right = result === "caught" || result === "passed";
   return (
     <p>
@@ -39,7 +41,7 @@ function Truth({ risk, target, isNewKind }) {
       {target === "normal"
         ? "This was a normal connection."
         : `It was ${ATTACK_STORIES[target] ?? "an attack"}.`}
-      {isNewKind && " The trees had never seen this kind of attack before."}
+      {isNewKind && " The system had never seen this kind of attack before."}
     </p>
   );
 }
@@ -148,10 +150,13 @@ export default function App() {
   const { analysis, record, target, choice, drawKey } = view;
   const total = analysis.trees.length;
   const votes = analysis.trees.filter((t) => t.path.at(-1) > 0.5).length;
-  const alarm = isAlarm(analysis.risk_score, MAJORITY);
+  const { unusual } = analysis.second_check;
+  const alarm = unusual || isAlarm(analysis.risk_score, MAJORITY);
   const isNewKind = evaluation.attacks.some((row) => row.name === target && !row.seen);
   const summary = describe(record);
   const totals = scoreAt(evaluation, threshold);
+  const before = scoreAt(treesOnly(evaluation), threshold);
+  const inHundred = (share) => Math.round(share * 100);
 
   return (
     <>
@@ -165,7 +170,8 @@ export default function App() {
           <h1>Is this connection an attack?</h1>
           <p className="lead">
             Computers connect to each other all day, and a few of those connections are attacks.
-            NADTFE shows each one to 100 decision trees. Every tree votes, and the majority wins.
+            NADTFE checks each one twice. 100 decision trees vote on whether it looks like an attack they know, and a
+            second check asks whether it looks like normal traffic at all. Either one can raise the alarm.
           </p>
 
           <div className="examples" role="group" aria-label="Pick a connection">
@@ -198,11 +204,16 @@ export default function App() {
               <p className="caption">
                 Each line is one tree asking yes-or-no questions. An answer that looks like an attack moves it up. One that looks normal moves it down.
               </p>
+              <SecondCheck check={analysis.second_check} record={record} />
             </div>
             <div className="verdict" role="status">
-              <p>{votes} of {total} trees say attack.</p>
+              <p>
+                {votes} of {total} trees say attack.
+                <br />
+                Second check: {unusual ? "this looks unusual." : "this looks normal."}
+              </p>
               <p className={`verdict-word verdict-word--${alarm ? "attack" : "normal"}`}>{alarm ? "Attack" : "Normal"}</p>
-              <Truth risk={analysis.risk_score} target={target} isNewKind={isNewKind} />
+              <Truth risk={analysis.risk_score} unusual={unusual} target={target} isNewKind={isNewKind} />
             </div>
           </div>
         </section>
@@ -220,7 +231,7 @@ export default function App() {
                 <p className="why-result" role="status">
                   {Object.keys(errors).length > 0
                     ? "Fix the marked value to check this connection."
-                    : `${alarm ? "Attack" : "Normal"}, ${percent(analysis.risk_score)} risk. Change any value and all ${total} trees vote again.`}
+                    : `${alarm ? "Attack" : "Normal"}. Tree risk ${percent(analysis.risk_score)}, second check ${unusual ? "unusual" : "normal"}. Change any value and both run again.`}
                 </p>
               </div>
               <TreePath analysis={analysis} tree={tree} onSelect={setTree} />
@@ -232,7 +243,9 @@ export default function App() {
         <section className="trust">
           <h2>Can you trust it?</h2>
           <p className="lead">
-            It is good at attacks it has seen before and weaker on new ones. You can make it more cautious, but then it raises more false alarms.
+            Overall it gets {inHundred(totals.accuracy)} of 100 test connections right. The trees alone would get{" "}
+            {inHundred(before.accuracy)}, and catch {inHundred(before.unseen.recall)} of 100 new kinds of attack instead of{" "}
+            {inHundred(totals.unseen.recall)}. The price is more false alarms.
           </p>
 
           <div className="bar-choice" role="group" aria-labelledby="bar-label">
@@ -250,7 +263,7 @@ export default function App() {
                 </button>
               ))}
             </div>
-            <p>say attack</p>
+            <p>say attack. The second check always runs.</p>
           </div>
 
           <div className="hundreds">

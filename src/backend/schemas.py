@@ -81,6 +81,7 @@ class PredictionResponse(BaseModel):
     classification: str  # "normal" or "attack"
     label: int            # 0 = normal, 1 = attack -- same encoding train.py used
     risk_score: float     # model's predicted probability of the "attack" class
+    unusual: bool         # the second detector found it unlike normal traffic
 
 
 class FeatureContribution(BaseModel):
@@ -100,6 +101,18 @@ class TreePath(BaseModel):
     splits: list[tuple[int, float, bool]]
 
 
+class Driver(BaseModel):
+    feature: str
+    share: float           # part of the detector's score that came from this feature
+
+
+class SecondCheck(BaseModel):
+    score: float           # how badly the record fits the shape of normal traffic
+    threshold: float       # above this it counts as unusual
+    unusual: bool
+    drivers: list[Driver]  # largest share first
+
+
 class ExplanationResponse(BaseModel):
     """Response returned by POST /explain.
 
@@ -111,3 +124,4 @@ class ExplanationResponse(BaseModel):
     contributions: list[FeatureContribution]  # largest effect first
     columns: list[ModelColumn]
     trees: list[TreePath]
+    second_check: SecondCheck

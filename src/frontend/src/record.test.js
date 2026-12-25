@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EXAMPLE_NORMAL } from "./fields.js";
 import { toFormValues, toPayload } from "./record.js";
-import { isAlarm, outcome, percent, scoreAt } from "./verdict.js";
+import { isAlarm, outcome, percent, scoreAt, treesOnly } from "./verdict.js";
 
 test("a record survives the trip through the form", () => {
   const { payload, errors } = toPayload(toFormValues(EXAMPLE_NORMAL));
@@ -41,6 +41,20 @@ test("totals split seen and unseen attack types", () => {
   assert.equal(score.precision, 0.75);
   assert.equal(score.seen.recall, 0.75);
   assert.equal(score.unseen.recall, 0);
+});
+
+test("the second check adds alarms on top of the tree vote", () => {
+  assert.equal(outcome(0.1, "neptune", 50, true), "caught");
+  assert.equal(outcome(0.1, "normal", 50, true), "false-alarm");
+  const evaluation = {
+    normal: { total: 10, above: [1], extra: [2] },
+    attacks: [{ seen: true, total: 10, above: [4], extra: [5] }],
+  };
+  const score = scoreAt(evaluation, 0);
+  assert.equal(score.caught, 9);
+  assert.equal(score.falseAlarms, 3);
+  assert.equal(score.accuracy, 0.8);
+  assert.equal(scoreAt(treesOnly(evaluation), 0).caught, 4);
 });
 
 test("rounding never claims a perfect or empty result", () => {
