@@ -136,13 +136,6 @@ python -m src.backend.simulate_stream --n 5 --delay 0
 ![Three grids of 100 squares showing attacks caught and normal connections flagged](docs/screenshots/track-record.png)
 *Figure: how often the model is right.*
 
-TODO: capture both in a 1440 × 900 browser window:
-
-| Save as | Capture |
-|---|---|
-| `docs/screenshots/clues.png` | "A close call" selected, scrolled to "What did the trees notice?" |
-| `docs/screenshots/track-record.png` | "Can you trust it?" with "51 trees" selected |
-
 ## Development
 
 ```bash
