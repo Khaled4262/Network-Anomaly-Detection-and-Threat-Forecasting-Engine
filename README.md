@@ -102,8 +102,12 @@ Measured on all 22,544 records of KDDTest+, with the alarm at its default of 50%
 
 | Variable | Used by | Default | Purpose |
 |---|---|---|---|
-| `VITE_API_BASE_URL` | Dashboard, at build time | `/api` proxy in development, `http://127.0.0.1:8000` in builds, `http://localhost:8000` in Docker | Address the browser uses to reach the API |
-| `NADTFE_EXTRA_ORIGINS` | API, at startup | Empty; `http://localhost` in Docker Compose | Comma-separated browser origins allowed in addition to the deployed dashboard |
+| `VITE_API_BASE_URL` | Dashboard, at build time | `/api` on the dashboard's own address | Only for an API with its own address. Must be `https://`, except on this machine |
+| `NADTFE_EXTRA_ORIGINS` | API, at startup | Empty | Comma-separated origins of other sites that may call the API from a browser. Same rule |
+| `NADTFE_MODEL_MANIFEST_SHA256` | API, at startup | Empty; required in production | Hash of the approved [model manifest](docs/MODEL_RELEASES.md) |
+| `NADTFE_MAX_ACTIVE`, `NADTFE_MAX_WAITING`, `NADTFE_MAX_WAIT_SECONDS`, `NADTFE_MAX_BODY_BYTES` | API, at startup | 2, 16, 2, 16384 | [Capacity limits](DEPLOYMENT.md#capacity-limits) |
+
+To run it on a server, see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Usage
 
@@ -120,7 +124,7 @@ print(requests.post(f"{api}/predict", json=record).json())
 # {'classification': 'attack', 'label': 1, 'risk_score': 0.6, 'unusual': True}
 ```
 
-A record needs all 41 NSL-KDD features. The full schema and a request form are at `http://127.0.0.1:8000/docs`.
+A record needs all 41 NSL-KDD features. Counts are whole numbers from 0, rates are between 0 and 1, and `service` may be any name of up to 64 characters. Both scoring endpoints reject anything else with a 422 that names the field. Every error has a stable `code`; when it is `busy`, try again after a moment. The full schema and a request form are at `http://127.0.0.1:8000/docs`.
 
 Stream random test records to the API (needs the dataset, see below):
 
@@ -139,13 +143,13 @@ python -m src.backend.simulate_stream --n 5 --delay 0
 ## Development
 
 ```bash
-python -m unittest test_api test_ml test_explain
-node --test src/frontend/src/api.test.js src/frontend/src/record.test.js src/frontend/src/plain.test.js
+python -m unittest
+node --test src/frontend/src/*.test.js
 npm --prefix src/frontend run lint
 npm --prefix src/frontend run build
 ```
 
-To retrain, place `KDDTrain+.txt` and `KDDTest+.txt` in `data/`, then run all three steps. `test_explain` fails if the results were built from a different model or detector.
+To retrain, place `KDDTrain+.txt` and `KDDTest+.txt` in `data/`, then run all three steps and [approve the new files](docs/MODEL_RELEASES.md). The API refuses to load files that were not approved, and `test_explain` fails if the results were built from a different model or detector.
 
 ```bash
 python -m src.ml.train
@@ -153,7 +157,7 @@ python -m src.ml.anomaly
 python -m src.ml.build_evidence
 ```
 
-Every push to `main` builds both Docker images and publishes them to Docker Hub.
+Every push to `main` runs these checks, then publishes both Docker images to Docker Hub as one matched pair. See [DEPLOYMENT.md](DEPLOYMENT.md#releases).
 
 ## Contributing
 

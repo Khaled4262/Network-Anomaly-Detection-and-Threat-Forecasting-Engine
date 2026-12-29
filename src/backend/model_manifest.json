@@ -1,0 +1,19 @@
+{
+  "release": "nsl-kdd-baseline-1",
+  "source": "Files already tracked in this repository at commit f5aa69f. The model and detector match the hashes in src/backend/artifacts/evaluation.json; the encoder had no earlier record. Produced by src/ml/train.py and src/ml/anomaly.py from NSL-KDD KDDTrain+.txt, whose own hash was not recorded at the time.",
+  "training_file_sha256": null,
+  "files": {
+    "model": {
+      "path": "models/rf_baseline.joblib",
+      "sha256": "14707f9183e7d6c11a96412d5fcba0d41c06cf0a59cd3efd6094149e63fae7a4"
+    },
+    "encoder": {
+      "path": "models/onehot_encoder.joblib",
+      "sha256": "bdc458547b1d8cd2f443b4d86de8e872044d36120cf41b275b3fae6cd102f86d"
+    },
+    "detector": {
+      "path": "src/backend/artifacts/detector.json",
+      "sha256": "0d8317948ce928ebb3157b72447bc43b6deac51b4f0fd8d996f2febdb0a770de"
+    }
+  }
+}

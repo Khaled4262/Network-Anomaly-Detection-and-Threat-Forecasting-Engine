@@ -1,13 +1,11 @@
-# Build context is the repo root (needs src/ AND a pre-trained models/).
-# Train locally first: `python -m src.ml.train` (models/ is gitignored,
-# so it only exists on your machine until you build this image).
+# Build context is the repo root. The model files in models/ are tracked, and the
+# API refuses to start unless they match src/backend/model_manifest.json.
 #
 # Build:  docker build -f Dockerfile.backend -t nadtfe-backend .
-# Run:    docker run -p 8000:8000 nadtfe-backend
+# Run:    docker run --read-only -p 127.0.0.1:8000:8000 nadtfe-backend
+# Check:  python scripts/smoke_image.py nadtfe-backend
 
-FROM python:3.11-slim AS runtime
-
-WORKDIR /app
+FROM python:3.11-slim AS build
 
 # build-essential covers native-extension wheels (numpy/scikit-learn) on
 # slim base images that don't ship prebuilt wheels for every platform.
@@ -15,14 +13,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements-runtime.txt .
+RUN python -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir -r requirements-runtime.txt
 
-COPY src/ ./src/
-# Pre-trained artifacts baked into the image -- see the note in DEPLOYMENT.md
-# about why training doesn't happen inside the Docker build.
+FROM python:3.11-slim AS runtime
+
+ENV PATH=/opt/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+
+COPY --from=build /opt/venv /opt/venv
+COPY src/__init__.py ./src/
+COPY src/backend/ ./src/backend/
+COPY src/ml/ ./src/ml/
 COPY models/ ./models/
+# Everything above belongs to root and the API runs as someone else, so it can
+# read the code and models but not change them.
+RUN chmod -R u=rwX,go=rX /app
 
+USER 10001:10001
 EXPOSE 8000
 
-CMD ["uvicorn", "src.backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# The connection cap is the last of the limits listed in DEPLOYMENT.md.
+CMD ["uvicorn", "src.backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--limit-concurrency", "64"]

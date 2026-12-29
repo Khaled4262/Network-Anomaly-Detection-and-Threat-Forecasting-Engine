@@ -18,6 +18,12 @@ test("bad values are reported, never sent as zero", () => {
   assert.deepEqual(Object.keys(errors).sort(), ["duration", "hot", "serror_rate", "src_bytes"]);
 });
 
+test("an unknown service is allowed up to the API's length limit", () => {
+  const withService = (service) => toPayload({ ...toFormValues(EXAMPLE_NORMAL), service });
+  assert.equal(withService("x".repeat(64)).payload.service.length, 64);
+  assert.deepEqual(Object.keys(withService("x".repeat(65)).errors), ["service"]);
+});
+
 test("a score exactly on the threshold is not an alarm", () => {
   assert.equal(isAlarm(0.5, 50), false);
   assert.equal(isAlarm(0.29, 29), false);
