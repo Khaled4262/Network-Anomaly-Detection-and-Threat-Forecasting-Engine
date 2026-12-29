@@ -4,12 +4,14 @@
 internet ── 443, TLS ──> caddy ──> frontend (nginx) ──/api──> backend (API)
 ```
 
+The live site runs this setup with Docker Compose on one AWS EC2 instance running Ubuntu. Any Linux server with Docker works the same way.
+
 Only Caddy is reachable from outside. The page and the API share one HTTPS address, so submitted records and returned scores are always encrypted and no cross-origin rules are needed. The files are `deploy/docker-compose.yml`, `deploy/Caddyfile` and `src/frontend/nginx.conf`.
 
 ## Set up a server
 
 1. Point a host name straight at the server. Caddy needs one to obtain a certificate, and nginx needs to see visitors' own addresses, so leave a CDN proxy such as Cloudflare's off ("DNS only").
-2. Open ports 80 and 443 to everyone. Keep SSH as you have it. Close 8000, which older setups opened for the API.
+2. Open ports 80 and 443 to everyone. On EC2, these are inbound rules in the instance's security group. Keep SSH as you have it. Close 8000, which older setups opened for the API.
 3. Copy the `deploy/` folder to the server and create `deploy/.env`:
 
    ```
@@ -38,7 +40,7 @@ If the release fails, start the old containers again: nothing has changed for th
 
 ## Releases
 
-A push to `main` runs every test, builds both images from that commit, pushes them as `sha-<commit>`, and only then moves both `latest` tags. Any failure leaves `latest` where it was. Watchtower picks up the change.
+A push to `main` runs every test, builds both images from that commit, pushes them as `sha-<commit>`, and only then moves both `latest` tags. Any failure leaves `latest` where it was. Watchtower, running on the EC2 instance, picks up the change.
 
 The two tags live in two repositories, so there are a few seconds in which only one has moved. If Watchtower polls in that moment it updates the other container on its next poll.
 
