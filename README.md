@@ -13,7 +13,7 @@ Classifies network connection records as normal or attack, and shows how the mod
 
 ## What is this?
 
-A random forest plus an anomaly detector, trained on the NSL-KDD dataset and served by a FastAPI API with a React dashboard. It is for people learning about or evaluating intrusion detection who want to see why a model decided something and what it misses. The forest knows the attacks it was trained on; the detector only knows what normal traffic looks like, and either can raise the alarm. In the dashboard you can open sample connections, see what each tree noticed, and edit any value to have the record scored again.
+A random forest plus an anomaly detector, trained on the NSL-KDD dataset and served by a FastAPI API with a React dashboard. It is for people learning about or evaluating intrusion detection who want to see why a model decided something and what it misses. The forest knows the attacks it was trained on; the detector only knows what normal traffic looks like, and either can raise the alarm. In the dashboard you can open sample connections, see what each tree noticed, and check a connection of your own by describing it or pasting a full record.
 
 It scores one record at a time; it does not capture live traffic or forecast.
 
