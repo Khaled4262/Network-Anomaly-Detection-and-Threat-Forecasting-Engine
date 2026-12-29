@@ -107,6 +107,23 @@ class LimitTests(unittest.TestCase):
             self.assertIn(key, backend)
 
 
+class PageTests(unittest.TestCase):
+    def setUp(self):
+        self.nginx = text("src/frontend/nginx.conf")
+
+    def test_protection_headers_cover_every_location(self):
+        server, locations = self.nginx.split("    location ", 1)
+        for line in ("default-src 'none'", "script-src 'self';", "frame-ancestors 'none'",
+                     'X-Content-Type-Options "nosniff" always;', 'X-Frame-Options "DENY" always;'):
+            self.assertIn(line, server)
+        self.assertNotIn("unsafe-", server)
+        self.assertNotIn("add_header", locations)  # It would drop the ones above.
+
+    def test_answers_through_the_tls_proxy_are_compressed(self):
+        for line in ("gzip on;", "gzip_proxied any;", "application/javascript"):
+            self.assertIn(line, self.nginx)
+
+
 class ImageTests(unittest.TestCase):
     def test_backend_runs_without_root_or_build_tools(self):
         runtime = text("Dockerfile.backend").split(" AS runtime", 1)[1]

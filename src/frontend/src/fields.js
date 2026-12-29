@@ -93,7 +93,9 @@ export const FIELD_GROUPS = [
 
 // Two illustrative starting points -- NOT records pulled from the dataset,
 // just plausible values for a one-click "obviously normal" / "obviously
-// suspicious" contrast. Every field is still editable.
+// suspicious" contrast. Every field is still editable. The normal one is a
+// visit to a busy web server: with almost no recent connections to compare it
+// with, the second check finds it unusual. test_api.py scores both.
 export const EXAMPLE_NORMAL = {
   duration: 0, protocol_type: "tcp", service: "http", flag: "SF",
   src_bytes: 215, dst_bytes: 45076, land: 0, wrong_fragment: 0,
@@ -103,8 +105,8 @@ export const EXAMPLE_NORMAL = {
   num_outbound_cmds: 0, is_host_login: 0, is_guest_login: 0,
   count: 1, srv_count: 1, serror_rate: 0.0, srv_serror_rate: 0.0,
   rerror_rate: 0.0, srv_rerror_rate: 0.0, same_srv_rate: 1.0,
-  diff_srv_rate: 0.0, srv_diff_host_rate: 0.0, dst_host_count: 1,
-  dst_host_srv_count: 1, dst_host_same_srv_rate: 1.0,
+  diff_srv_rate: 0.0, srv_diff_host_rate: 0.0, dst_host_count: 255,
+  dst_host_srv_count: 255, dst_host_same_srv_rate: 1.0,
   dst_host_diff_srv_rate: 0.0, dst_host_same_src_port_rate: 0.0,
   dst_host_srv_diff_host_rate: 0.0, dst_host_serror_rate: 0.0,
   dst_host_srv_serror_rate: 0.0, dst_host_rerror_rate: 0.0,
