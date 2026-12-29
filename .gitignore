@@ -15,6 +15,7 @@ data/
 *.csv
 *.txt
 !requirements.txt
+!requirements-runtime.txt
 *.parquet
 *.gz
 *.zip

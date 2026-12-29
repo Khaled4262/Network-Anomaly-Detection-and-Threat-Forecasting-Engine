@@ -28,7 +28,7 @@ export const FIELD_GROUPS = [
     help: "Fundamental attributes of a single TCP/UDP/ICMP connection.",
     fields: [
       { name: "protocol_type", label: "Protocol type", type: "select", options: PROTOCOL_TYPES },
-      { name: "service", label: "Service", type: "text-suggest", options: COMMON_SERVICES },
+      { name: "service", label: "Service", type: "text-suggest", options: COMMON_SERVICES, maxLength: 64 },
       { name: "flag", label: "Connection flag", type: "select", options: FLAGS },
       int("duration", "Duration (seconds)"),
       int("src_bytes", "Source bytes"),
@@ -47,7 +47,8 @@ export const FIELD_GROUPS = [
       { name: "logged_in", label: "Logged in successfully", type: "select", options: ["0", "1"] },
       int("num_compromised", "Compromised conditions"),
       { name: "root_shell", label: "Root shell obtained", type: "select", options: ["0", "1"] },
-      { name: "su_attempted", label: "'su root' attempted", type: "select", options: ["0", "1"] },
+      // Documented as 0 or 1, but NSL-KDD itself also contains 2.
+      { name: "su_attempted", label: "'su root' attempted", type: "select", options: ["0", "1", "2"] },
       int("num_root", "Root accesses"),
       int("num_file_creations", "File creation operations"),
       int("num_shells", "Shell prompts"),
