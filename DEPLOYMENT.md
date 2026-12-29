@@ -8,8 +8,8 @@ Only Caddy is reachable from outside. The page and the API share one HTTPS addre
 
 ## Set up a server
 
-1. Point a host name at the server. Caddy needs one to obtain a certificate.
-2. Allow inbound ports 80 and 443 only. Close 8000, which older setups opened for the API.
+1. Point a host name straight at the server. Caddy needs one to obtain a certificate, and nginx needs to see visitors' own addresses, so leave a CDN proxy such as Cloudflare's off ("DNS only").
+2. Open ports 80 and 443 to everyone. Keep SSH as you have it. Close 8000, which older setups opened for the API.
 3. Copy the `deploy/` folder to the server and create `deploy/.env`:
 
    ```
@@ -17,7 +17,7 @@ Only Caddy is reachable from outside. The page and the API share one HTTPS addre
    NADTFE_MODEL_MANIFEST_SHA256=<hash of the approved manifest, see docs/MODEL_RELEASES.md>
    ```
 
-4. Stop the containers of an older setup, then start this one from `deploy/`:
+4. Start it from `deploy/`:
 
    ```bash
    docker compose up -d
@@ -27,7 +27,14 @@ Only Caddy is reachable from outside. The page and the API share one HTTPS addre
 
 ### Moving from the plain HTTP setup
 
-Do the steps above **before** the first release that contains this file. From that release on, the dashboard image calls `/api` on its own address and needs a container named `backend` on the same Docker network. If Watchtower puts the new image into the old setup, the dashboard loads but cannot reach the API.
+The first release from this workflow and the server have to change together, because the old images don't work in the new setup, nor the new ones in the old. Expect the dashboard to be down for as long as the release takes.
+
+1. Do steps 1 to 3 above, but leave port 8000 open for now.
+2. Stop the old backend and frontend containers, so that Watchtower does not put new images into the old setup. Leave Watchtower running.
+3. Merge to `main` and wait for the release to finish.
+4. Remove the two old containers and do steps 4 and 5. Then close port 8000.
+
+If the release fails, start the old containers again: nothing has changed for them.
 
 ## Releases
 
