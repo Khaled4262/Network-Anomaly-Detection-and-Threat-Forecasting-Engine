@@ -49,7 +49,7 @@ Put `NADTFE_TAG` in `.env` to stay there. If that release had a different model,
 
 ## Capacity limits
 
-These are proposed budgets for a public demo on a small server. **They have not been compared with the real server's limits.** One record takes about 10 to 30 ms of one CPU.
+These are the approved budgets for a public demo on a small server (approved 2026-12-28). Check that the server has at least 1 CPU and 768 MB to spare for the API. One record takes about 10 to 30 ms of one CPU.
 
 | Limit | Value | Where | When exceeded |
 |---|---|---|---|

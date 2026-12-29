@@ -109,6 +109,21 @@ Measured on all 22,544 records of KDDTest+, with the alarm at its default of 50%
 
 To run it on a server, see [DEPLOYMENT.md](DEPLOYMENT.md).
 
+### Limits
+
+The production setup limits how much work the public API accepts:
+
+| Limit | Value |
+|---|---|
+| Scoring requests per visitor | 5 per second, bursts of 20 |
+| Simultaneous API requests per visitor | 8 |
+| Records scored at once | 2, with 16 more waiting up to 2 seconds |
+| Request size | 16 KB |
+| Time to answer | 10 seconds |
+| API container | 1 CPU, 768 MB of memory |
+
+Requests over a limit get a 429, 503, 413 or 504 response. [DEPLOYMENT.md](DEPLOYMENT.md#capacity-limits) says where each one is set.
+
 ## Usage
 
 Score a sample record with the API running:
