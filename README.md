@@ -2,6 +2,8 @@
 
 Classifies network connection records as normal or attack, and shows how the model decided.
 
+**Live demo: [nadtfe.khaledaltamimi.com](https://nadtfe.khaledaltamimi.com)**
+
 [![Build](https://github.com/Khaled4262/Network-Anomaly-Detection-and-Threat-Forecasting-Engine/actions/workflows/deploy.yml/badge.svg)](https://github.com/Khaled4262/Network-Anomaly-Detection-and-Threat-Forecasting-Engine/actions/workflows/deploy.yml)
 [![License](https://img.shields.io/github/license/Khaled4262/Network-Anomaly-Detection-and-Threat-Forecasting-Engine)](#license)
 ![API version 0.1.0](https://img.shields.io/badge/API-0.1.0-blue)
@@ -11,7 +13,9 @@ Classifies network connection records as normal or attack, and shows how the mod
 
 ## What is this?
 
-A random forest plus an anomaly detector, trained on the NSL-KDD dataset and served by a FastAPI API with a React dashboard. It is for people learning about or evaluating intrusion detection who want to see why a model decided something and what it misses. The forest knows the attacks it was trained on; the detector only knows what normal traffic looks like, and either can raise the alarm. It scores one record at a time; it does not capture live traffic or forecast.
+A random forest plus an anomaly detector, trained on the NSL-KDD dataset and served by a FastAPI API with a React dashboard. It is for people learning about or evaluating intrusion detection who want to see why a model decided something and what it misses. The forest knows the attacks it was trained on; the detector only knows what normal traffic looks like, and either can raise the alarm. In the dashboard you can open sample connections, see what each tree noticed, and edit any value to have the record scored again.
+
+It scores one record at a time; it does not capture live traffic or forecast.
 
 ## Quick start
 
@@ -75,6 +79,21 @@ sequenceDiagram
 
 *Figure: what happens when the dashboard loads and a connection is picked.*
 
+On the live site, everything goes through one HTTPS address, and only Caddy is reachable from the internet:
+
+```mermaid
+flowchart LR
+  B[Browser] -- HTTPS --> C[Caddy: TLS]
+  C --> N[nginx: dashboard and rate limits]
+  N -- "/api" --> A[FastAPI API, private network]
+```
+
+*Figure: how a request reaches the API in production.*
+
+### API
+
+These are the paths when the API runs on its own. Through the dashboard's address, as on the live site, they start with `/api`, for example `/api/health`.
+
 | Endpoint | Returns |
 |---|---|
 | `GET /health` | Whether the model is loaded |
@@ -83,7 +102,7 @@ sequenceDiagram
 | `GET /evaluation` | Test-set results at every whole-percent threshold |
 | `GET /replay` | 600 sampled test records with true labels |
 
-`risk_score` is the forest's attack probability. `unusual` is true when the detector finds the record unlike normal traffic. A record is classified as an attack if the risk is above 0.5 or it is unusual. Feature contributions add up to it exactly; they explain the model, not the cause of the traffic.
+`risk_score` is the forest's attack probability. `unusual` is true when the detector finds the record unlike normal traffic. A record is classified as an attack if the risk is above 0.5 or it is unusual. The feature contributions plus the model's `base_rate` add up to `risk_score`; they explain the model, not the cause of the traffic.
 
 ### Results
 
@@ -102,7 +121,7 @@ Measured on all 22,544 records of KDDTest+, with the alarm at its default of 50%
 
 | Variable | Used by | Default | Purpose |
 |---|---|---|---|
-| `VITE_API_BASE_URL` | Dashboard, at build time | `/api` on the dashboard's own address | Only for an API with its own address. Must be `https://`, except on this machine |
+| `VITE_API_BASE_URL` | Dashboard, at build time | `/api` on the dashboard's own address | Only for an API with its own address. Must be `https://`, except on this machine. In the Docker image, also add it to `connect-src` in `src/frontend/nginx.conf` |
 | `NADTFE_EXTRA_ORIGINS` | API, at startup | Empty | Comma-separated origins of other sites that may call the API from a browser. Same rule |
 | `NADTFE_MODEL_MANIFEST_SHA256` | API, at startup | Empty; required in production | Hash of the approved [model manifest](docs/MODEL_RELEASES.md) |
 | `NADTFE_MAX_ACTIVE`, `NADTFE_MAX_WAITING`, `NADTFE_MAX_WAIT_SECONDS`, `NADTFE_MAX_BODY_BYTES` | API, at startup | 2, 16, 2, 16384 | [Capacity limits](DEPLOYMENT.md#capacity-limits) |
@@ -124,6 +143,14 @@ The production setup limits how much work the public API accepts:
 
 Requests over a limit get a 429, 503, 413 or 504 response. [DEPLOYMENT.md](DEPLOYMENT.md#capacity-limits) says where each one is set.
 
+### Security
+
+- **Private API:** the API has no public port, and its `/docs` page is not served on the live site.
+- **Verified model files:** the API loads the model, encoder and detector only if their hashes match an approved manifest. See [MODEL_RELEASES.md](docs/MODEL_RELEASES.md).
+- **Checked input, safe errors:** every field is validated, and error responses and failure logs never repeat submitted values.
+- **Restricted container:** the API runs without root, on a read-only file system, with no Linux capabilities.
+- **Browser protection:** the dashboard sends a Content Security Policy and cannot be embedded in another site.
+
 ## Usage
 
 Score a sample record with the API running:
@@ -139,7 +166,7 @@ print(requests.post(f"{api}/predict", json=record).json())
 # {'classification': 'attack', 'label': 1, 'risk_score': 0.6, 'unusual': True}
 ```
 
-A record needs all 41 NSL-KDD features. Counts are whole numbers from 0, rates are between 0 and 1, and `service` may be any name of up to 64 characters. Both scoring endpoints reject anything else with a 422 that names the field. Every error has a stable `code`; when it is `busy`, try again after a moment. The full schema and a request form are at `http://127.0.0.1:8000/docs`.
+A record needs all 41 NSL-KDD features. Counts are whole numbers from 0, rates are between 0 and 1, and `service` may be any name of up to 64 characters. Both scoring endpoints reject anything else with a 422 that names the field. Every error from the API has a stable `code`; when it is `busy`, try again after a moment. Refusals by nginx or Caddy, such as a 429, have no `code`. The full schema and a request form are at `http://127.0.0.1:8000/docs`.
 
 Stream random test records to the API (needs the dataset, see below):
 
@@ -172,7 +199,7 @@ python -m src.ml.anomaly
 python -m src.ml.build_evidence
 ```
 
-Every push to `main` runs these checks, then publishes both Docker images to Docker Hub as one matched pair. See [DEPLOYMENT.md](DEPLOYMENT.md#releases).
+GitHub Actions runs the tests and lint on every push to `main` and every pull request. On `main` it then builds both Docker images, checks that the API image can score a record, and publishes them to Docker Hub as one matched pair. A failed release leaves the `latest` tags where they were. The server picks up new images by itself. See [DEPLOYMENT.md](DEPLOYMENT.md#releases).
 
 ## Contributing
 
