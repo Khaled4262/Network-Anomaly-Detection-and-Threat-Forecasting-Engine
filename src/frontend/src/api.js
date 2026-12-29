@@ -1,32 +1,48 @@
-// In development the default goes through the Vite proxy (see vite.config.js).
-export const API_BASE_URL =
-  import.meta.env?.VITE_API_BASE_URL || (import.meta.env?.DEV ? "/api" : "http://127.0.0.1:8000");
+import { resolveApiBase } from "./apiBase.js";
+import { FIELDS_BY_NAME } from "./fields.js";
 
-export async function parseErrorDetail(response) {
-  try {
-    const body = await response.json();
-    const detail = body?.detail;
-    const messages = Array.isArray(detail)
-      ? detail
-        .filter((item) => typeof item?.msg === "string" && item.msg)
-        .map((item) => {
-          const location = Array.isArray(item.loc)
-            ? item.loc.slice(item.loc[0] === "body" ? 1 : 0).join(".")
-            : "";
-          return [location, item.msg].filter(Boolean).join(": ");
-        })
-        .join("; ")
-      : "";
-    return (typeof detail === "string" && detail) || messages || `Request failed with status ${response.status}`;
-  } catch {
-    return `Request failed with status ${response.status}`;
-  }
+export const API_BASE_URL = resolveApiBase(import.meta.env?.VITE_API_BASE_URL);
+
+const BUSY = "The service is busy. Try again in a moment.";
+const NOT_READY = "The model is not ready. Try again shortly.";
+const TOO_LARGE = "That request is too large.";
+const UNKNOWN = "Something went wrong. Try again later.";
+
+// Codes come from src/backend/errors.py. The page shows its own wording and never
+// the server's text, so nothing internal can reach the screen through an error.
+const BY_CODE = {
+  busy: BUSY,
+  model_not_ready: NOT_READY,
+  request_too_large: TOO_LARGE,
+  scoring_failed: "This connection couldn't be scored. Try again later.",
+  results_unavailable: "The test results are not available right now. Try again later.",
+};
+// Answers from the web server in front of the API have a status but no code.
+const BY_STATUS = { 413: TOO_LARGE, 429: BUSY, 502: NOT_READY, 503: BUSY, 504: BUSY };
+
+function invalidRecordMessage(detail) {
+  const names = Array.isArray(detail) ? detail.map((item) => item?.loc?.[1]) : [];
+  const labels = [...new Set(names)].filter((name) => Object.hasOwn(FIELDS_BY_NAME, name)).map((name) => FIELDS_BY_NAME[name].label);
+  return labels.length ? `Check these values: ${labels.join(", ")}.` : "Some values are not valid.";
+}
+
+export async function errorMessage(response) {
+  const body = await response.json().catch(() => null);
+  if (response.status === 422) return invalidRecordMessage(body?.detail);
+  if (Object.hasOwn(BY_CODE, body?.code ?? "")) return BY_CODE[body.code];
+  return BY_STATUS[response.status] ?? UNKNOWN;
 }
 
 async function request(path, options) {
-  const response = await fetch(`${API_BASE_URL}${path}`, options);
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, options);
+  } catch (err) {
+    if (options?.signal?.aborted) throw err;
+    throw new Error("The service can't be reached. Check your connection and try again.", { cause: err });
+  }
   if (!response.ok) {
-    throw new Error(await parseErrorDetail(response));
+    throw new Error(await errorMessage(response));
   }
   return response.json();
 }

@@ -87,8 +87,12 @@ class AnomalyDetector:
 
     @classmethod
     def load(cls, path):
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
+        with open(path, "rb") as f:
+            return cls.loads(f.read())
+
+    @classmethod
+    def loads(cls, content):
+        data = json.loads(content)
         keys = ("columns", "mean", "scale", "center", "components", "threshold", "quantile")
         return cls(*(data[key] for key in keys))
 

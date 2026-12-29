@@ -3,6 +3,7 @@ import unittest
 import numpy as np
 
 from src.backend import main
+from src.backend.model_files import MODEL_FILES
 from src.backend.schemas import NetworkLogRecord
 from src.ml.build_evidence import count_above, file_sha256
 
@@ -57,8 +58,8 @@ class ExplanationTests(unittest.TestCase):
         self.assertAlmostEqual(sum(d["share"] for d in drivers), 1.0, places=9)
 
     def test_evaluation_was_built_from_the_tracked_model(self):
-        self.assertEqual(main.evaluation()["detector"]["sha256"], file_sha256("src/backend/artifacts/detector.json"))
-        self.assertEqual(main.evaluation()["model"]["sha256"], file_sha256(main.MODEL_PATH))
+        self.assertEqual(main.evaluation()["detector"]["sha256"], file_sha256(MODEL_FILES["detector"]))
+        self.assertEqual(main.evaluation()["model"]["sha256"], file_sha256(MODEL_FILES["model"]))
 
 
 class CountAboveTests(unittest.TestCase):

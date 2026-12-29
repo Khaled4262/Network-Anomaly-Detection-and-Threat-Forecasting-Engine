@@ -9,6 +9,7 @@ export function toFormValues(record) {
 export function fieldError(field, raw) {
   const text = raw.trim();
   if (text === "") return "Enter a value";
+  if (field.maxLength !== undefined && text.length > field.maxLength) return `Use ${field.maxLength} characters or fewer`;
   if (!field.type.startsWith("number")) return null;
 
   const value = Number(text);
