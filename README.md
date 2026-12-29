@@ -5,7 +5,7 @@ Classifies network connection records as normal or attack, and shows how the mod
 **Live demo: [nadtfe.khaledaltamimi.com](https://nadtfe.khaledaltamimi.com)**
 
 [![Build](https://github.com/Khaled4262/Network-Anomaly-Detection-and-Threat-Forecasting-Engine/actions/workflows/deploy.yml/badge.svg)](https://github.com/Khaled4262/Network-Anomaly-Detection-and-Threat-Forecasting-Engine/actions/workflows/deploy.yml)
-[![License](https://img.shields.io/github/license/Khaled4262/Network-Anomaly-Detection-and-Threat-Forecasting-Engine)](#license)
+[![License](https://img.shields.io/github/license/Khaled4262/Network-Anomaly-Detection-and-Threat-Forecasting-Engine)](LICENSE)
 ![API version 0.1.0](https://img.shields.io/badge/API-0.1.0-blue)
 
 ![Dashboard showing 100 decision paths that end with 60 trees voting attack and 40 voting normal](docs/dashboard.png)
@@ -207,6 +207,6 @@ Open an issue or a pull request against `main`. Run the four checks above first.
 
 ## License
 
-TODO: add a `LICENSE` file. An earlier README said MIT, but the repository contains no license text.
+The code is under the [MIT License](LICENSE). The NSL-KDD data is not covered by it.
 
 Dataset: M. Tavallaee, E. Bagheri, W. Lu and A. Ghorbani, "A Detailed Analysis of the KDD CUP 99 Data Set", IEEE CISDA 2009. `src/backend/artifacts/replay.json` contains 600 of its test records. TODO: confirm the redistribution terms and link the download page.
