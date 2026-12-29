@@ -2,7 +2,7 @@
 
 Classifies network connection records as normal or attack, and shows how the model decided.
 
-**Live demo: [nadtfe.khaledaltamimi.com](https://nadtfe.khaledaltamimi.com)**
+**Live demo: [nadtfe.khaledaltamimi.com](https://nadtfe.khaledaltamimi.com)**, running on AWS EC2
 
 [![Build](https://github.com/Khaled4262/Network-Anomaly-Detection-and-Threat-Forecasting-Engine/actions/workflows/deploy.yml/badge.svg)](https://github.com/Khaled4262/Network-Anomaly-Detection-and-Threat-Forecasting-Engine/actions/workflows/deploy.yml)
 [![License](https://img.shields.io/github/license/Khaled4262/Network-Anomaly-Detection-and-Threat-Forecasting-Engine)](LICENSE)
@@ -79,13 +79,15 @@ sequenceDiagram
 
 *Figure: what happens when the dashboard loads and a connection is picked.*
 
-On the live site, everything goes through one HTTPS address, and only Caddy is reachable from the internet:
+The live site runs in Docker containers on one AWS EC2 instance. Everything goes through one HTTPS address, and Caddy is the only container reachable from the internet:
 
 ```mermaid
 flowchart LR
-  B[Browser] -- HTTPS --> C[Caddy: TLS]
-  C --> N[nginx: dashboard and rate limits]
-  N -- "/api" --> A[FastAPI API, private network]
+  B[Browser] -- HTTPS --> C
+  subgraph EC2[AWS EC2 instance]
+    C[Caddy: TLS] --> N[nginx: dashboard and rate limits]
+    N -- "/api" --> A[FastAPI API, private network]
+  end
 ```
 
 *Figure: how a request reaches the API in production.*
@@ -126,7 +128,7 @@ Measured on all 22,544 records of KDDTest+, with the alarm at its default of 50%
 | `NADTFE_MODEL_MANIFEST_SHA256` | API, at startup | Empty; required in production | Hash of the approved [model manifest](docs/MODEL_RELEASES.md) |
 | `NADTFE_MAX_ACTIVE`, `NADTFE_MAX_WAITING`, `NADTFE_MAX_WAIT_SECONDS`, `NADTFE_MAX_BODY_BYTES` | API, at startup | 2, 16, 2, 16384 | [Capacity limits](DEPLOYMENT.md#capacity-limits) |
 
-To run it on a server, see [DEPLOYMENT.md](DEPLOYMENT.md).
+To run it on a server, such as an AWS EC2 instance, see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ### Limits
 
@@ -199,7 +201,7 @@ python -m src.ml.anomaly
 python -m src.ml.build_evidence
 ```
 
-GitHub Actions runs the tests and lint on every push to `main` and every pull request. On `main` it then builds both Docker images, checks that the API image can score a record, and publishes them to Docker Hub as one matched pair. A failed release leaves the `latest` tags where they were. The server picks up new images by itself. See [DEPLOYMENT.md](DEPLOYMENT.md#releases).
+GitHub Actions runs the tests and lint on every push to `main` and every pull request. On `main` it then builds both Docker images, checks that the API image can score a record, and publishes them to Docker Hub as one matched pair. Watchtower on the EC2 instance then installs the new images. A failed release leaves the `latest` tags where they were. See [DEPLOYMENT.md](DEPLOYMENT.md#releases).
 
 ## Contributing
 
