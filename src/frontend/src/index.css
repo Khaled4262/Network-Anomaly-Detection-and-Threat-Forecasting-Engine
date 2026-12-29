@@ -211,6 +211,7 @@ thead th.number { text-align: right; }
 .belief-attack { background: var(--attack); }
 
 .editor { margin-top: 32px; }
+.editor-problem { position: sticky; bottom: 0; padding: 12px 0; background: var(--paper-deep); }
 .editor-start { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .all-fields { margin-top: 18px; }
 summary { width: fit-content; padding: 8px 0; font-weight: 650; cursor: pointer; }

@@ -115,6 +115,12 @@ export default function App() {
     };
   }, [attempt, openSample]);
 
+  function retry() {
+    setLoadError(null);
+    setScoreError(null);
+    setAttempt(attempt + 1);
+  }
+
   function handleEdit(name, value) {
     const nextValues = { ...values, [name]: value };
     const { payload, errors: nextErrors } = toPayload(nextValues);
@@ -122,6 +128,7 @@ export default function App() {
     setErrors(nextErrors);
     if (!payload) {
       pending.current?.abort();
+      setScoreError(null);
       return;
     }
     score(
@@ -131,16 +138,18 @@ export default function App() {
     );
   }
 
-  if (loadError) {
+  // Until a first connection is on screen, a failed score leaves nothing to show.
+  const failure = loadError ?? (view ? null : scoreError);
+  if (failure) {
     return (
       <main className="offline">
         <p className="wordmark">NADTFE</p>
         <h1>The model isn't answering.</h1>
-        <p>The page couldn't load from <code>{API_BASE_URL}</code>: {loadError}.</p>
+        <p role="alert">The page couldn't load from <code>{API_BASE_URL}</code>: {failure}</p>
         {import.meta.env.DEV && (
           <p>Start the API from the repository root with <code>python -m uvicorn src.backend.main:app</code>, then try again.</p>
         )}
-        <button type="button" className="button button--strong" onClick={() => setAttempt(attempt + 1)}>Try again</button>
+        <button type="button" className="button button--strong" onClick={retry}>Try again</button>
       </main>
     );
   }
@@ -231,12 +240,14 @@ export default function App() {
                 <p className="why-result" role="status">
                   {Object.keys(errors).length > 0
                     ? "Fix the marked value to check this connection."
+                    : scoreError
+                    ? "Not checked yet. The result shown is from before your last change."
                     : `${alarm ? "Attack" : "Normal"}. Tree risk ${percent(analysis.risk_score)}, second check ${unusual ? "unusual" : "normal"}. Change any value and both run again.`}
                 </p>
               </div>
               <TreePath analysis={analysis} tree={tree} onSelect={setTree} />
             </div>
-            <RecordEditor values={values} errors={errors} onChange={handleEdit} onLoad={(example) => open(example, null, "own")} />
+            <RecordEditor values={values} errors={errors} problem={scoreError} onChange={handleEdit} onLoad={(example) => open(example, null, "own")} />
           </details>
         </section>
 

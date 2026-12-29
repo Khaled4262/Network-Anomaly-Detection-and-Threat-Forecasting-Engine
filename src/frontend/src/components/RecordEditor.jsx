@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ALL_FIELDS, EXAMPLE_ATTACK, EXAMPLE_NORMAL, FIELD_GROUPS } from "../fields";
 import FieldInput, { SERVICE_LIST_ID, SERVICE_OPTIONS } from "./FieldInput";
 
-export default function RecordEditor({ values, errors, onChange, onLoad }) {
+export default function RecordEditor({ values, errors, problem, onChange, onLoad }) {
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
   const groups = FIELD_GROUPS.map((group) => ({
@@ -52,6 +52,8 @@ export default function RecordEditor({ values, errors, onChange, onLoad }) {
           </fieldset>
         ))}
       </details>
+      {/* The page's own message is far above, so repeat it where the typing happens. */}
+      {problem && <p className="problem editor-problem">Couldn't check that connection: {problem}</p>}
     </div>
   );
 }
