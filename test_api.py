@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import threading
 import unittest
 from unittest.mock import Mock, patch
@@ -79,6 +80,32 @@ class PredictionTests(unittest.TestCase):
             self.assertIsNone(main.model)
             self.assertIsNone(main.encoder)
             self.assertIsNone(main.model_columns)
+
+
+class ExampleTests(unittest.TestCase):
+    """The made-up examples people start from must score the way they are labelled."""
+
+    @classmethod
+    def setUpClass(cls):
+        for name in ("model", "encoder", "model_columns", "explainer", "detector"):
+            cls.addClassCleanup(setattr, main, name, getattr(main, name))
+        main.load_artifacts()
+
+    def dashboard_example(self, name):
+        with open("src/frontend/src/fields.js", encoding="utf-8") as f:
+            source = f.read()
+        body = re.search(rf"export const {name} = (\{{.*?\}});", source, re.DOTALL)[1]
+        quoted = re.sub(r"(\w+):", r'"\1":', body)
+        return NetworkLogRecord(**json.loads(re.sub(r",\s*\}", "}", quoted)))
+
+    def test_ordinary_request_is_normal(self):
+        for record in (NetworkLogRecord(**EXAMPLE), self.dashboard_example("EXAMPLE_NORMAL")):
+            result = main.predict(record)
+            self.assertEqual(result.classification, "normal")
+            self.assertFalse(result.unusual)
+
+    def test_syn_flood_is_an_attack(self):
+        self.assertEqual(main.predict(self.dashboard_example("EXAMPLE_ATTACK")).classification, "attack")
 
 
 class RecordRuleTests(unittest.TestCase):
