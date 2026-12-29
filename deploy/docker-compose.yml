@@ -1,0 +1,57 @@
+# Production. See DEPLOYMENT.md for the setup steps.
+#
+#   internet -> caddy (TLS, 443) -> frontend (nginx) -> backend (API)
+#
+# Only caddy publishes ports. The backend sits on a network that has no route in
+# or out except through the frontend.
+
+name: nadtfe
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: nadtfe-caddy
+    ports:
+      - "80:80" # certificate checks and the redirect to HTTPS
+      - "443:443"
+    environment:
+      NADTFE_DOMAIN: ${NADTFE_DOMAIN:?set it to the host name of the dashboard}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    networks: [public, web]
+    depends_on: [frontend]
+    restart: unless-stopped
+
+  frontend:
+    image: khaled4262/nadtfe-frontend:${NADTFE_TAG:-latest}
+    container_name: nadtfe-frontend
+    networks: [web, api]
+    depends_on: [backend]
+    restart: unless-stopped
+
+  backend:
+    image: khaled4262/nadtfe-backend:${NADTFE_TAG:-latest}
+    container_name: nadtfe-backend
+    environment:
+      # The approved manifest's hash, kept on the host so that a new image cannot
+      # approve its own model files.
+      NADTFE_MODEL_MANIFEST_SHA256: ${NADTFE_MODEL_MANIFEST_SHA256:?see docs/MODEL_RELEASES.md}
+    networks: [api]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 1.0
+    mem_limit: 768m
+    pids_limit: 128
+    restart: unless-stopped
+
+networks:
+  public:
+  web:
+    internal: true
+  api:
+    internal: true
+
+volumes:
+  caddy_data:

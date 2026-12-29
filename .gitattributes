@@ -1,0 +1,6 @@
+# Hashed or run on Linux, so the bytes must not depend on the checkout.
+*.joblib binary
+src/backend/artifacts/*.json text eol=lf
+src/backend/model_manifest.json text eol=lf
+*.conf text eol=lf
+Caddyfile text eol=lf

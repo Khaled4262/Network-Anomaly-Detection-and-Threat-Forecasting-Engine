@@ -1,0 +1,10 @@
+# TLS ends here. Caddy obtains and renews the certificate for NADTFE_DOMAIN by
+# itself and redirects http:// to https://. The scheme is written out so that the
+# site can never be served over plain HTTP by a mistake in NADTFE_DOMAIN.
+https://{$NADTFE_DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 16KB
+	}
+	reverse_proxy frontend:80
+}

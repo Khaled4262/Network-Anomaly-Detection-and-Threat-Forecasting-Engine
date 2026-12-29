@@ -1,4 +1,19 @@
-from pydantic import BaseModel, ConfigDict
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+# The same rules the dashboard's form applies (src/frontend/src/fields.js and
+# record.js). Keep the two in sync if either changes.
+#
+# Counts stop at the largest whole number a browser can represent exactly.
+Count = Annotated[int, Field(ge=0, le=2**53 - 1)]
+Binary = Annotated[int, Field(ge=0, le=1)]
+Rate = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+Protocol = Literal["tcp", "udp", "icmp"]
+Flag = Literal["SF", "S0", "S1", "S2", "S3", "REJ", "RSTO", "RSTR", "RSTOS0", "SH", "OTH"]
+# Any name is allowed: a service the encoder never saw is scored as "none of the
+# known ones", which is intentional.
+Service = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 
 
 class NetworkLogRecord(BaseModel):
@@ -11,47 +26,48 @@ class NetworkLogRecord(BaseModel):
     scoring, so callers never need to encode anything themselves.
     """
 
-    duration: int
-    protocol_type: str
-    service: str
-    flag: str
-    src_bytes: int
-    dst_bytes: int
-    land: int
-    wrong_fragment: int
-    urgent: int
-    hot: int
-    num_failed_logins: int
-    logged_in: int
-    num_compromised: int
-    root_shell: int
-    su_attempted: int
-    num_root: int
-    num_file_creations: int
-    num_shells: int
-    num_access_files: int
-    num_outbound_cmds: int
-    is_host_login: int
-    is_guest_login: int
-    count: int
-    srv_count: int
-    serror_rate: float
-    srv_serror_rate: float
-    rerror_rate: float
-    srv_rerror_rate: float
-    same_srv_rate: float
-    diff_srv_rate: float
-    srv_diff_host_rate: float
-    dst_host_count: int
-    dst_host_srv_count: int
-    dst_host_same_srv_rate: float
-    dst_host_diff_srv_rate: float
-    dst_host_same_src_port_rate: float
-    dst_host_srv_diff_host_rate: float
-    dst_host_serror_rate: float
-    dst_host_srv_serror_rate: float
-    dst_host_rerror_rate: float
-    dst_host_srv_rerror_rate: float
+    duration: Count
+    protocol_type: Protocol
+    service: Service
+    flag: Flag
+    src_bytes: Count
+    dst_bytes: Count
+    land: Binary
+    wrong_fragment: Count
+    urgent: Count
+    hot: Count
+    num_failed_logins: Count
+    logged_in: Binary
+    num_compromised: Count
+    root_shell: Binary
+    # Documented as 0 or 1, but NSL-KDD itself also contains 2.
+    su_attempted: Annotated[int, Field(ge=0, le=2)]
+    num_root: Count
+    num_file_creations: Count
+    num_shells: Count
+    num_access_files: Count
+    num_outbound_cmds: Count
+    is_host_login: Binary
+    is_guest_login: Binary
+    count: Count
+    srv_count: Count
+    serror_rate: Rate
+    srv_serror_rate: Rate
+    rerror_rate: Rate
+    srv_rerror_rate: Rate
+    same_srv_rate: Rate
+    diff_srv_rate: Rate
+    srv_diff_host_rate: Rate
+    dst_host_count: Count
+    dst_host_srv_count: Count
+    dst_host_same_srv_rate: Rate
+    dst_host_diff_srv_rate: Rate
+    dst_host_same_src_port_rate: Rate
+    dst_host_srv_diff_host_rate: Rate
+    dst_host_serror_rate: Rate
+    dst_host_srv_serror_rate: Rate
+    dst_host_rerror_rate: Rate
+    dst_host_srv_rerror_rate: Rate
 
     model_config = ConfigDict(
         json_schema_extra={

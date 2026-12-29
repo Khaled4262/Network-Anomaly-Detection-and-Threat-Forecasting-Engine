@@ -4,6 +4,8 @@ import { COMMON_SERVICES } from "../fields";
 export const SERVICE_LIST_ID = "service-options";
 export const SERVICE_OPTIONS = COMMON_SERVICES;
 
+const YES_NO = { 0: "No", 1: "Yes" };
+
 export default function FieldInput({ field, id, value, error, onChange }) {
   const props = {
     id,
@@ -17,12 +19,11 @@ export default function FieldInput({ field, id, value, error, onChange }) {
 
   let control;
   if (field.type === "select") {
-    const yesNo = field.options.length === 2 && field.options[0] === "0";
     control = (
       <select {...props}>
         {field.options.map((option) => (
           <option key={option} value={option}>
-            {yesNo ? (option === "1" ? "Yes" : "No") : option}
+            {YES_NO[option] ?? option}
           </option>
         ))}
       </select>
