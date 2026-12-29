@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { API_BASE_URL, explainRecord, fetchEvaluation, fetchReplay } from "./api";
 import { ATTACK_STORIES } from "./attacks";
+import Checker from "./components/Checker";
 import Clues from "./components/Clues";
 import Evidence from "./components/Evidence";
 import ForestChart from "./components/ForestChart";
@@ -32,7 +33,7 @@ const REASON_ROWS = 7;
 const topFeatures = (analysis) => analysis.contributions.slice(0, REASON_ROWS).map((c) => c.feature);
 
 function Truth({ risk, unusual, target, isNewKind }) {
-  if (target === null) return <p>You made this one, so there is no right answer to compare with.</p>;
+  if (target === null) return <p>You entered this one, so there is no right answer to compare with.</p>;
   const result = outcome(risk, target, MAJORITY, unusual);
   const right = result === "caught" || result === "passed";
   return (
@@ -60,6 +61,9 @@ export default function App() {
   const [scoreError, setScoreError] = useState(null);
   const [features, setFeatures] = useState([]);
   const [tree, setTree] = useState(0);
+  const [busy, setBusy] = useState(false);
+  // Where the latest request came from, so its error shows beside it.
+  const [asked, setAsked] = useState(null);
   const pending = useRef(null);
 
   // Scores a record, replacing any earlier request still in flight.
@@ -67,6 +71,7 @@ export default function App() {
     pending.current?.abort();
     const abort = new AbortController();
     pending.current = abort;
+    setBusy(true);
     setTimeout(async () => {
       if (abort.signal.aborted) return;
       try {
@@ -76,18 +81,22 @@ export default function App() {
         onDone(analysis);
       } catch (err) {
         if (!abort.signal.aborted) setScoreError(err.message);
+      } finally {
+        if (!abort.signal.aborted) setBusy(false);
       }
     }, delay);
   }, []);
 
   const open = useCallback(
-    (record, target, choice) =>
+    (record, target, choice) => {
+      setAsked(choice);
       score(record, (analysis) => {
         setView({ analysis, record, target, choice, drawKey: `${choice}-${Date.now()}` });
         setValues(toFormValues(record));
         setFeatures(topFeatures(analysis));
         setErrors({});
-      }),
+      });
+    },
     [score],
   );
 
@@ -126,8 +135,10 @@ export default function App() {
     const { payload, errors: nextErrors } = toPayload(nextValues);
     setValues(nextValues);
     setErrors(nextErrors);
+    setAsked("own");
     if (!payload) {
       pending.current?.abort();
+      setBusy(false);
       setScoreError(null);
       return;
     }
@@ -136,6 +147,14 @@ export default function App() {
       (analysis) => setView((previous) => ({ ...previous, analysis, record: payload, target: null, choice: "own" })),
       180,
     );
+  }
+
+  // The full editor sits inside two closed panels further down the page.
+  function showAllFields() {
+    const panel = document.getElementById("all-fields");
+    for (let el = panel; el; el = el.parentElement) if (el.tagName === "DETAILS") el.open = true;
+    panel.scrollIntoView();
+    panel.querySelector("summary").focus({ preventScroll: true });
   }
 
   // Until a first connection is on screen, a failed score leaves nothing to show.
@@ -203,10 +222,11 @@ export default function App() {
             >
               Random
             </button>
+            <a className="button button--strong" href="#check">Check your own</a>
           </div>
           {scoreError && <p className="problem" role="alert">Couldn't check that connection: {scoreError}</p>}
 
-          <div className="stage-main">
+          <div className="stage-main" id="vote">
             <div>
               <p className="connection"><strong>{summary.kind}</strong> {summary.detail}</p>
               <ForestChart analysis={analysis} votes={votes} drawKey={drawKey} />
@@ -215,7 +235,8 @@ export default function App() {
               </p>
               <SecondCheck check={analysis.second_check} record={record} />
             </div>
-            <div className="verdict" role="status">
+            {/* The checker and the editor announce their own results. */}
+            <div className="verdict" role={choice === "mine" || choice === "own" ? undefined : "status"}>
               <p>
                 {votes} of {total} trees say attack.
                 <br />
@@ -226,6 +247,15 @@ export default function App() {
             </div>
           </div>
         </section>
+
+        <Checker
+          columns={sample.columns}
+          result={choice === "mine" ? { alarm, votes, total, unusual } : null}
+          busy={busy && asked === "mine"}
+          problem={asked === "mine" ? scoreError : null}
+          onCheck={(payload) => open(payload, null, "mine")}
+          onShowAll={showAllFields}
+        />
 
         <section className="why">
           <h2>What did the trees notice?</h2>

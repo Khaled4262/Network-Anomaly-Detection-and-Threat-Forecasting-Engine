@@ -24,7 +24,7 @@ export default function RecordEditor({ values, errors, problem, onChange, onLoad
           SYN flood
         </button>
       </div>
-      <details className="all-fields">
+      <details className="all-fields" id="all-fields">
         <summary>Edit all {ALL_FIELDS.length} features</summary>
         <label className="search">
           <span>Find a feature</span>
